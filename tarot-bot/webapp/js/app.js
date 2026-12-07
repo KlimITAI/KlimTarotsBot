@@ -3104,22 +3104,19 @@ function bindEvents() {
   });
 
   // Draw auto-pick
-  document.getElementById('btn-auto-draw').addEventListener('click', autoDrawRemaining);
-
-  // Встроенная система оплаты внутри Mini App (ЮKassa + Telegram Stars + Промокоды)
-  initInAppPayments();
+  document.getElementById('btn-auto-draw')?.addEventListener('click', autoDrawRemaining);
 
   // Oracle flip
-  document.getElementById('oracle-card-3d').addEventListener('click', triggerOracle);
+  document.getElementById('oracle-card-3d')?.addEventListener('click', triggerOracle);
 
   // Dictionary search
-  document.getElementById('dict-search-input').addEventListener('input', (e) => {
+  document.getElementById('dict-search-input')?.addEventListener('input', (e) => {
     state.dictQuery = e.target.value.trim();
     renderDictGrid();
   });
 
   // History clear
-  document.getElementById('btn-clear-history').addEventListener('click', () => {
+  document.getElementById('btn-clear-history')?.addEventListener('click', () => {
     localStorage.removeItem('klim_tarot_history');
     updateHistoryCounter();
     renderHistory();
@@ -3127,13 +3124,13 @@ function bindEvents() {
   });
 
   // Share reading
-  document.getElementById('btn-share-reading').addEventListener('click', () => {
+  document.getElementById('btn-share-reading')?.addEventListener('click', () => {
     if (!state.lastReading) return;
     shareContentWithPromo(formatReadingAsPlainText(state.lastReading));
   });
 
   // Send reading back to bot chat
-  document.getElementById('btn-send-to-bot').addEventListener('click', async () => {
+  document.getElementById('btn-send-to-bot')?.addEventListener('click', async () => {
     if (!state.lastReading) return;
     sound.playTap();
     const payload = {
@@ -5236,6 +5233,22 @@ function initInAppPayments() {
 
   updatePlanCardsPrices();
 }
+
+try {
+  initInAppPayments();
+} catch (err) {
+  console.error('initInAppPayments error:', err);
+}
+
+// Поддержка скролла колёсиком мыши для горизонтальных лент на ПК
+document.querySelectorAll('.featured-carousel, .home-featured-strip, .category-chips, .ranks-timeline-steps').forEach((el) => {
+  el.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+});
 
 updateProDaysUI();
 renderShardsUI();

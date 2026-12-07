@@ -76,9 +76,14 @@ body {
   -webkit-touch-callout: none;
 }
 
-button, input {
+button, input, textarea {
   font-family: inherit;
   color: inherit;
+}
+
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 button {
