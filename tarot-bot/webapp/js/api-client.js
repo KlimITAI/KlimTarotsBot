@@ -15,7 +15,7 @@ function resolveApiBase() {
     const meta = document.querySelector('meta[name="api-base"]')?.getAttribute('content');
     if (meta) return meta.replace(/\/+$/, '');
     if (window.location.hostname.endsWith('github.io')) {
-      return 'https://klim-tarot-bot.onrender.com';
+      return 'https://klimtarotsbot.onrender.com';
     }
   }
   return '';

@@ -958,7 +958,7 @@ const CloudSync = {
 
   fetchServerSync(uid) {
     if (!uid) return;
-    const url = `https://klim-tarot-bot.onrender.com/api/sync_state?uid=${uid}`;
+    const url = `https://klimtarotsbot.onrender.com/api/sync_state?uid=${uid}`;
     fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' } })
       .then((res) => {
         if (!res.ok) throw new Error('Status ' + res.status);
@@ -1010,7 +1010,7 @@ const CloudSync = {
   postProGrant(grantDays = 2) {
     const uid = getTelegramUserId();
     if (!uid) return;
-    const url = `https://klim-tarot-bot.onrender.com/api/sync_state`;
+    const url = `https://klimtarotsbot.onrender.com/api/sync_state`;
     const body = {
       uid,
       grant_pro_days: grantDays,
