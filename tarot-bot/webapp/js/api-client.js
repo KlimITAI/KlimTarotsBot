@@ -40,9 +40,9 @@ function getFallbackUid() {
   return '';
 }
 
-async function request(method, path, body = null) {
+async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const initData = getInitData();
   const uid = getFallbackUid();
@@ -117,4 +117,16 @@ export function apiSpinWheel() {
 
 export function apiForgeShards() {
   return request('POST', '/api/wheel/forge', {});
+}
+
+export function apiGetPaymentPlans() {
+  return request('GET', '/api/payments/plans');
+}
+
+export function apiCheckPromo(code) {
+  return request('POST', '/api/payments/check-promo', { code });
+}
+
+export function apiCreateInvoice({ plan, method = 'rub', promoCode = '' }) {
+  return request('POST', '/api/payments/create-invoice', { plan, method, promoCode }, 18000);
 }

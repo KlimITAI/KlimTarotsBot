@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=55" />
+  <link rel="stylesheet" href="./css/styles.css?v=56" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -703,80 +703,100 @@
         <!-- ── VIEW 8: SUBSCRIPTION PLANS (ЮKASSA & SCREENSHOTS) ── -->
         <section id="view-plans" class="subview">
           <div class="plans-hero-block">
-            <span class="plans-badge">💎 KLIM TAROT PREMIUM</span>
-            <h2 class="plans-title">Тарифы подписки</h2>
-            <p class="plans-subtitle">Полный доступ ко всей колоде, 35 раскладам, Оракулу и PRO-режиму</p>
+            <span class="plans-badge">KLIM TAROT PRO</span>
+            <h2 class="plans-title">Подписка</h2>
+          </div>
+
+          <!-- Переключатель способа оплаты -->
+          <div class="pay-method-switch" id="plans-method-switch" role="tablist" aria-label="Способ оплаты">
+            <button type="button" class="pay-method-tab active" data-method="rub">💳 Карта / СБП</button>
+            <button type="button" class="pay-method-tab" data-method="stars">⭐️ Telegram Stars</button>
           </div>
 
           <div class="plans-grid">
             <!-- Тариф 1: 10 дней -->
-            <div class="plan-card">
+            <div class="plan-card" data-plan-card="trial">
               <div class="plan-card-header">
                 <span class="plan-name">Пробный</span>
                 <span class="plan-tag">10 дней</span>
               </div>
-              <div class="plan-price">99 <span class="plan-currency">₽</span></div>
-              <p class="plan-desc">Полный 100% доступ ко всем возможностям PRO на 10 дней.</p>
+              <div class="plan-price-row">
+                <span class="plan-price-old hidden" data-old-price="trial"></span>
+                <div class="plan-price" data-price="trial">99 <span class="plan-currency">₽</span></div>
+              </div>
               <ul class="plan-features">
                 <li>✓ Все 35 раскладов и своя тема</li>
-                <li>✓ 4 стихии, дно колоды и квинтэссенция</li>
-                <li>✓ Неограниченные гадания и Оракул</li>
+                <li>✓ 4 стихии, дно колоды и квинт</li>
+                <li>✓ Безлимитный Оракул и гадания</li>
               </ul>
-              <button class="btn-plan-select" data-plan="trial">Оформить подписку ✦</button>
+              <button type="button" class="btn-plan-select" data-plan="trial">Выбрать</button>
             </div>
 
             <!-- Тариф 2: 1 месяц -->
-            <div class="plan-card plan-card-featured">
-              <div class="plan-popular-ribbon">ХИТ ПРОДАЖ</div>
+            <div class="plan-card plan-card-featured" data-plan-card="month">
+              <div class="plan-popular-ribbon">ХИТ</div>
               <div class="plan-card-header">
                 <span class="plan-name">Стандарт</span>
                 <span class="plan-tag">30 дней</span>
               </div>
-              <div class="plan-price">290 <span class="plan-currency">₽</span></div>
-              <p class="plan-desc">Полный 100% доступ ко всем возможностям PRO на 1 месяц.</p>
+              <div class="plan-price-row">
+                <span class="plan-price-old hidden" data-old-price="month"></span>
+                <div class="plan-price" data-price="month">290 <span class="plan-currency">₽</span></div>
+              </div>
               <ul class="plan-features">
                 <li>✓ Все 35 раскладов и своя тема</li>
-                <li>✓ 4 стихии, дно колоды и квинтэссенция</li>
-                <li>✓ Неограниченные гадания и Оракул</li>
+                <li>✓ 4 стихии, дно колоды и квинт</li>
+                <li>✓ Безлимитный Оракул и гадания</li>
               </ul>
-              <button class="btn-plan-select btn-plan-featured" data-plan="month">Оформить подписку ✦</button>
+              <button type="button" class="btn-plan-select btn-plan-featured" data-plan="month">Выбрать</button>
             </div>
 
             <!-- Тариф 3: 6 месяцев -->
-            <div class="plan-card">
+            <div class="plan-card" data-plan-card="half_year">
               <div class="plan-card-header">
                 <span class="plan-name">Мастер</span>
                 <span class="plan-tag">6 месяцев</span>
               </div>
-              <div class="plan-price">1 390 <span class="plan-currency">₽</span></div>
-              <p class="plan-desc">Полный 100% доступ ко всем возможностям PRO на полгода.</p>
+              <div class="plan-price-row">
+                <span class="plan-price-old hidden" data-old-price="half_year"></span>
+                <div class="plan-price" data-price="half_year">1 390 <span class="plan-currency">₽</span></div>
+              </div>
               <ul class="plan-features">
                 <li>✓ Все 35 раскладов и своя тема</li>
-                <li>✓ 4 стихии, дно колоды и квинтэссенция</li>
-                <li>✓ Неограниченные гадания и Оракул</li>
+                <li>✓ 4 стихии, дно колоды и квинт</li>
+                <li>✓ Выгода 20%</li>
               </ul>
-              <button class="btn-plan-select" data-plan="half_year">Оформить подписку ✦</button>
+              <button type="button" class="btn-plan-select" data-plan="half_year">Выбрать</button>
             </div>
 
             <!-- Тариф 4: 1 год -->
-            <div class="plan-card">
+            <div class="plan-card" data-plan-card="year">
               <div class="plan-card-header">
-                <span class="plan-name">Премиум VIP</span>
+                <span class="plan-name">Премиум</span>
                 <span class="plan-tag">1 год</span>
               </div>
-              <div class="plan-price">2 490 <span class="plan-currency">₽</span></div>
-              <p class="plan-desc">Полный 100% доступ ко всем возможностям PRO на целый год.</p>
+              <div class="plan-price-row">
+                <span class="plan-price-old hidden" data-old-price="year"></span>
+                <div class="plan-price" data-price="year">2 490 <span class="plan-currency">₽</span></div>
+              </div>
               <ul class="plan-features">
                 <li>✓ Все 35 раскладов и своя тема</li>
-                <li>✓ 4 стихии, дно колоды и квинтэссенция</li>
-                <li>✓ Неограниченные гадания и Оракул</li>
+                <li>✓ 4 стихии, дно колоды и квинт</li>
+                <li>✓ Выгода 30%</li>
               </ul>
-              <button class="btn-plan-select" data-plan="year">Оформить подписку ✦</button>
+              <button type="button" class="btn-plan-select" data-plan="year">Выбрать</button>
             </div>
           </div>
 
+          <!-- Компактный промокод -->
+          <div class="plans-promo-bar">
+            <input type="text" id="plans-promo-input" class="plans-promo-input" placeholder="Промокод" maxlength="24" autocomplete="off" />
+            <button type="button" id="btn-plans-promo-apply" class="btn-plans-promo">Применить</button>
+          </div>
+          <div id="plans-promo-status" class="plans-promo-status hidden"></div>
+
           <div class="plans-footer-note">
-            <span>🔒 Безопасная оплата через ЮKassa · Банковские карты МИР / Visa / Mastercard · СБП</span>
+            <span>🔒 ЮKassa · МИР · Visa · Mastercard · СБП · Telegram Stars</span>
           </div>
         </section>
 
@@ -1217,12 +1237,76 @@
     </div>
   </div>
 
+  <!-- 💳 Встроенная касса оплаты (Bottom Sheet внутри Mini App) -->
+  <div id="payment-checkout-modal" class="checkout-modal hidden" role="dialog" aria-modal="true" aria-labelledby="checkout-plan-title">
+    <div class="checkout-backdrop" id="checkout-backdrop"></div>
+    <div class="checkout-sheet">
+      <div class="checkout-handle"></div>
+      <button type="button" class="checkout-close" id="btn-checkout-close" aria-label="Закрыть">✕</button>
+
+      <!-- Шаг 1: Выбор способа и оплата -->
+      <div id="checkout-step-pay">
+        <div class="checkout-head">
+          <div class="checkout-plan-pill" id="checkout-plan-days">30 дней PRO</div>
+          <h3 class="checkout-title" id="checkout-plan-title">Стандарт</h3>
+        </div>
+
+        <div class="checkout-methods">
+          <button type="button" class="checkout-method-card active" data-checkout-method="rub" id="checkout-method-rub">
+            <span class="checkout-method-icon">💳</span>
+            <span class="checkout-method-meta">
+              <strong>Карта / СБП</strong>
+              <span>МИР · Visa · ЮKassa</span>
+            </span>
+            <span class="checkout-method-price" id="checkout-price-rub">290 ₽</span>
+          </button>
+
+          <button type="button" class="checkout-method-card" data-checkout-method="stars" id="checkout-method-stars">
+            <span class="checkout-method-icon">⭐️</span>
+            <span class="checkout-method-meta">
+              <strong>Telegram Stars</strong>
+              <span>Оплата в 1 клик</span>
+            </span>
+            <span class="checkout-method-price" id="checkout-price-stars">150 ⭐️</span>
+          </button>
+        </div>
+
+        <div class="checkout-summary">
+          <div class="checkout-summary-row hidden" id="checkout-discount-row">
+            <span>Скидка <strong id="checkout-discount-code"></strong></span>
+            <span class="checkout-discount-val" id="checkout-discount-val">-25%</span>
+          </div>
+          <div class="checkout-summary-row checkout-summary-total">
+            <span>Итого</span>
+            <span class="checkout-total-wrap">
+              <span class="checkout-total-old hidden" id="checkout-total-old"></span>
+              <strong id="checkout-total-price">290 ₽</strong>
+            </span>
+          </div>
+        </div>
+
+        <button type="button" class="btn-checkout-pay" id="btn-checkout-pay">
+          <span class="checkout-pay-spinner hidden" id="checkout-pay-spinner"></span>
+          <span id="checkout-pay-label">Оплатить 290 ₽</span>
+        </button>
+      </div>
+
+      <!-- Шаг 2: Успешная оплата -->
+      <div id="checkout-step-success" class="checkout-success hidden">
+        <div class="checkout-success-orb">✦</div>
+        <h3 class="checkout-success-title">PRO активирован</h3>
+        <p class="checkout-success-sub" id="checkout-success-sub">Доступ открыт</p>
+        <button type="button" class="btn-checkout-pay" id="btn-checkout-done">Готово</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
   <!-- Audio preload for zero-latency burst sound -->
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=55"></script>
+  <script type="module" src="./js/app.js?v=56"></script>
 </body>
 </html>

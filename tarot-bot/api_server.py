@@ -425,6 +425,81 @@ async def handle_history_delete(request: web.Request) -> web.Response:
     return web.json_response({"status": "ok", "deleted": deleted})
 
 
+async def handle_payments_plans(request: web.Request) -> web.Response:
+    """Возвращает каталог тарифов и статус подписки пользователя."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    is_pro, exp_str, pro_days = _user_pro_status(uid)
+    return web.json_response({
+        "status": "ok",
+        "plans": payments.PLANS,
+        "isPro": is_pro,
+        "proDays": pro_days,
+        "proExpiresAt": exp_str,
+        "paymentsEnabled": payments.PAYMENTS_ENABLED,
+    })
+
+
+async def handle_payments_check_promo(request: web.Request) -> web.Response:
+    """Проверяет промокод для экрана оплаты."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    code, discount_pct = payments.resolve_promo_discount(body.get("code"))
+    return web.json_response({
+        "status": "ok",
+        "valid": discount_pct > 0,
+        "code": code,
+        "discountPercent": discount_pct,
+    })
+
+
+async def handle_payments_create_invoice(request: web.Request) -> web.Response:
+    """Создаёт нативную ссылку Telegram Invoice Link для оплаты прямо внутри Mini App."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    plan_key = str(body.get("plan") or "month").strip()
+    method = str(body.get("method") or "rub").strip().lower()
+    if method not in ("rub", "stars"):
+        method = "rub"
+    promo_code = str(body.get("promoCode") or "").strip()
+
+    if plan_key not in payments.PLANS:
+        return web.json_response(
+            {"status": "error", "message": "Неизвестный тариф."},
+            status=400,
+        )
+
+    try:
+        invoice = await payments.create_invoice_link_api(
+            plan_key=plan_key,
+            method=method,
+            promo_code=promo_code,
+            user_id=uid,
+        )
+        if uid:
+            database.log_user_event(
+                uid,
+                user["username"],
+                user["first_name"],
+                "payment_invoice",
+                f"{plan_key}:{method}:{invoice['amount']}",
+            )
+        return web.json_response({"status": "ok", **invoice})
+    except Exception as exc:
+        logger.warning("Invoice creation error: %s", exc)
+        return web.json_response(
+            {"status": "error", "message": f"Не удалось создать счёт: {exc}"},
+            status=502,
+        )
+
+
 def create_api_app() -> web.Application:
     app = web.Application(middlewares=[security_and_cors_middleware])
     app.router.add_get("/", handle_health)
@@ -443,6 +518,9 @@ def create_api_app() -> web.Application:
     app.router.add_post("/api/shards/forge", handle_wheel_forge)
     app.router.add_get("/api/history", handle_history_get)
     app.router.add_delete("/api/history", handle_history_delete)
+    app.router.add_get("/api/payments/plans", handle_payments_plans)
+    app.router.add_post("/api/payments/check-promo", handle_payments_check_promo)
+    app.router.add_post("/api/payments/create-invoice", handle_payments_create_invoice)
     return app
 
 

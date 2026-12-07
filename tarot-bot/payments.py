@@ -10,10 +10,14 @@
 """
 
 import os
+import json
 import sqlite3
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import aiohttp
+import config
 
 from telegram import (
     Update,
@@ -402,10 +406,126 @@ async def send_plan_invoice_to_chat(chat_id: int, bot, plan_key: str, method: st
     )
 
 
+# Промокоды (ключ в верхнем регистре -> процент скидки)
+PROMO_CODES: dict[str, int] = {
+    "FORTUNA25": 25,
+    "TAROT15": 15,
+    "KLIM10": 10,
+}
+
+
+def resolve_promo_discount(promo_code: str | None) -> tuple[str, int]:
+    """Проверяет промокод и возвращает (нормализованный_код, процент_скидки)."""
+    code = (promo_code or "").strip().upper()
+    if code in PROMO_CODES:
+        return code, PROMO_CODES[code]
+    return "", 0
+
+
+def calculate_plan_price(plan_key: str, method: str = "rub", promo_code: str | None = None) -> dict:
+    """Рассчитывает итоговую цену с учётом способа оплаты и промокода."""
+    if plan_key not in PLANS:
+        raise ValueError(f"Unknown plan: {plan_key}")
+    plan = PLANS[plan_key]
+    code, discount_pct = resolve_promo_discount(promo_code)
+
+    base_rub = int(plan["price_rub"])
+    base_stars = int(plan["price_stars"])
+
+    if discount_pct > 0:
+        final_rub = max(10, int(round(base_rub * (100 - discount_pct) / 100)))
+        final_stars = max(1, int(round(base_stars * (100 - discount_pct) / 100)))
+    else:
+        final_rub = base_rub
+        final_stars = base_stars
+
+    is_stars = (method == "stars")
+    return {
+        "plan_key": plan_key,
+        "title": plan["title"],
+        "days": plan["days"],
+        "desc": plan["desc"],
+        "method": "stars" if is_stars else "rub",
+        "currency": "XTR" if is_stars else "RUB",
+        "base_amount": base_stars if is_stars else base_rub,
+        "final_amount": final_stars if is_stars else final_rub,
+        "promo_code": code,
+        "discount_percent": discount_pct,
+    }
+
+
+async def create_invoice_link_api(
+    plan_key: str,
+    method: str = "rub",
+    promo_code: str | None = None,
+    user_id: int = 0,
+) -> dict:
+    """
+    Создаёт официальную ссылку на счёт (createInvoiceLink) через Telegram Bot API
+    для нативной оплаты прямо внутри Mini App через Telegram.WebApp.openInvoice().
+    """
+    pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code)
+    is_stars = pricing["method"] == "stars"
+    promo_suffix = f"|{pricing['promo_code']}" if pricing["promo_code"] else ""
+    payload = f"klim_tarot|{plan_key}|{pricing['method']}{promo_suffix}"
+
+    title = pricing["title"]
+    if pricing["discount_percent"] > 0:
+        title = f"{title} (-{pricing['discount_percent']}%)"
+
+    description = pricing["desc"]
+    if pricing["promo_code"]:
+        description = f"Промокод {pricing['promo_code']} (-{pricing['discount_percent']}%). {description}"
+
+    if is_stars:
+        amount_units = pricing["final_amount"]
+        provider_token = ""
+        currency = "XTR"
+        label = f"{pricing['title']} (⭐️)"
+    else:
+        amount_units = pricing["final_amount"] * 100
+        provider_token = PAYMENT_PROVIDER_TOKEN
+        currency = "RUB"
+        label = pricing["title"]
+
+    api_url = f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/createInvoiceLink"
+    req_body = {
+        "title": title[:32],
+        "description": description[:255],
+        "payload": payload[:128],
+        "provider_token": provider_token,
+        "currency": currency,
+        "prices": [{"label": label[:32], "amount": int(amount_units)}],
+    }
+
+    timeout = aiohttp.ClientTimeout(total=12)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(api_url, json=req_body) as resp:
+            data = await resp.json(content_type=None)
+            if not data.get("ok") or not data.get("result"):
+                err_desc = data.get("description") or f"Telegram API HTTP {resp.status}"
+                logger.warning("createInvoiceLink failed (uid=%s, method=%s): %s", user_id, method, err_desc)
+                raise RuntimeError(err_desc)
+            invoice_url = str(data["result"])
+
+    return {
+        "invoiceUrl": invoice_url,
+        "plan": plan_key,
+        "title": pricing["title"],
+        "days": pricing["days"],
+        "method": pricing["method"],
+        "currency": currency,
+        "amount": pricing["final_amount"],
+        "baseAmount": pricing["base_amount"],
+        "promoCode": pricing["promo_code"],
+        "discountPercent": pricing["discount_percent"],
+    }
+
+
 async def handle_pre_checkout(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Подтверждает готовность принять платёж перед списанием средств."""
     query = update.pre_checkout_query
-    if query.invoice_payload.startswith("klim_tarot_"):
+    if query.invoice_payload.startswith("klim_tarot_") or query.invoice_payload.startswith("klim_tarot|"):
         await query.answer(ok=True)
     else:
         await query.answer(ok=False, error_message="Неизвестный тариф. Попробуйте снова.")
@@ -416,8 +536,12 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
     payment = update.message.successful_payment
     user = update.effective_user
     payload = payment.invoice_payload
-    plan_key = payload.replace("klim_tarot_", "").replace("_stars", "")
-    plan = PLANS.get(plan_key, {"title": "Premium", "days": 30, "price_rub": payment.total_amount // 100, "price_stars": 250})
+    if payload.startswith("klim_tarot|"):
+        parts = payload.split("|")
+        plan_key = parts[1] if len(parts) > 1 else "month"
+    else:
+        plan_key = payload.replace("klim_tarot_", "").replace("_stars", "")
+    plan = PLANS.get(plan_key, {"title": "Premium", "days": 30, "price_rub": payment.total_amount // 100, "price_stars": 150})
 
     amount_val = payment.total_amount if payment.currency == "XTR" else (payment.total_amount // 100)
     expires_at = grant_subscription(user.id, plan_key, plan["days"])

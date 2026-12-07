@@ -1,7 +1,7 @@
 import { ALL_CARDS, MAJOR_IDS, SPREADS, CATEGORIES, POSITION_LEADS } from './tarot-data.js?v=15';
 import { PSYCH_CATEGORIES, PSYCH_GUIDES } from './psychology-data.js?v=8';
 import { ZODIAC_SIGNS, ELEMENT_LABELS, calculateCompatibility } from './zodiac-data.js?v=8';
-import * as api from './api-client.js?v=51';
+import * as api from './api-client.js?v=56';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -3106,21 +3106,8 @@ function bindEvents() {
   // Draw auto-pick
   document.getElementById('btn-auto-draw').addEventListener('click', autoDrawRemaining);
 
-  // Plan select buttons (ЮKassa) -> мгновенный переход к счёту на оплату
-  document.querySelectorAll('.btn-plan-select').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sound.playTap();
-      haptic('medium');
-      const planKey = btn.dataset.plan || 'month';
-      const checkoutUrl = `https://t.me/MysticalTarotKlimBot?start=pay_${planKey}`;
-      if (tg?.openTelegramLink) {
-        tg.openTelegramLink(checkoutUrl);
-        try { tg.close(); } catch (_) {}
-      } else {
-        window.location.href = checkoutUrl;
-      }
-    });
-  });
+  // Встроенная система оплаты внутри Mini App (ЮKassa + Telegram Stars + Промокоды)
+  initInAppPayments();
 
   // Oracle flip
   document.getElementById('oracle-card-3d').addEventListener('click', triggerOracle);
@@ -4892,6 +4879,362 @@ async function syncWithServer() {
   } catch (err) {
     console.debug('Server bootstrap (graceful offline fallback):', err?.message || err);
   }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   💳 ВСТРОЕННАЯ СИСТЕМА ОПЛАТЫ (ЮKassa + Telegram Stars + Промо)
+   ════════════════════════════════════════════════════════════════ */
+
+const PAYMENT_PLANS = {
+  trial: { name: 'Пробный', daysLabel: '10 дней PRO', days: 10, rub: 99, stars: 50 },
+  month: { name: 'Стандарт', daysLabel: '30 дней PRO', days: 30, rub: 290, stars: 150 },
+  half_year: { name: 'Мастер', daysLabel: '6 месяцев PRO', days: 180, rub: 1390, stars: 700 },
+  year: { name: 'Премиум', daysLabel: '1 год PRO', days: 365, rub: 2490, stars: 1250 },
+};
+
+const LOCAL_PROMO_MAP = {
+  FORTUNA25: 25,
+  TAROT15: 15,
+  KLIM10: 10,
+};
+
+const paymentUIState = {
+  method: 'rub', // 'rub' | 'stars'
+  plan: 'month',
+  promoCode: '',
+  discountPct: 0,
+  isSubmitting: false,
+};
+
+function formatPriceNum(n) {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function calcDiscountedPrice(base, pct, isStars) {
+  if (!pct || pct <= 0) return base;
+  const minVal = isStars ? 1 : 10;
+  return Math.max(minVal, Math.round((base * (100 - pct)) / 100));
+}
+
+function updatePlanCardsPrices() {
+  const isStars = paymentUIState.method === 'stars';
+  const pct = paymentUIState.discountPct;
+
+  Object.entries(PAYMENT_PLANS).forEach(([key, plan]) => {
+    const base = isStars ? plan.stars : plan.rub;
+    const finalVal = calcDiscountedPrice(base, pct, isStars);
+    const cur = isStars ? '⭐️' : '₽';
+
+    const priceEl = document.querySelector(`[data-price="${key}"]`);
+    if (priceEl) {
+      priceEl.innerHTML = `${formatPriceNum(finalVal)} <span class="plan-currency">${cur}</span>`;
+    }
+
+    const oldEl = document.querySelector(`[data-old-price="${key}"]`);
+    if (oldEl) {
+      if (pct > 0 && finalVal < base) {
+        oldEl.textContent = `${formatPriceNum(base)} ${cur}`;
+        oldEl.classList.remove('hidden');
+      } else {
+        oldEl.classList.add('hidden');
+      }
+    }
+  });
+}
+
+function updateCheckoutSheetUI() {
+  const plan = PAYMENT_PLANS[paymentUIState.plan] || PAYMENT_PLANS.month;
+  const pct = paymentUIState.discountPct;
+  const isStars = paymentUIState.method === 'stars';
+
+  const finalRub = calcDiscountedPrice(plan.rub, pct, false);
+  const finalStars = calcDiscountedPrice(plan.stars, pct, true);
+  const baseCur = isStars ? plan.stars : plan.rub;
+  const finalCur = isStars ? finalStars : finalRub;
+  const unit = isStars ? '⭐️' : '₽';
+
+  const titleEl = document.getElementById('checkout-plan-title');
+  const daysEl = document.getElementById('checkout-plan-days');
+  if (titleEl) titleEl.textContent = plan.name;
+  if (daysEl) daysEl.textContent = plan.daysLabel;
+
+  const rubPriceEl = document.getElementById('checkout-price-rub');
+  const starsPriceEl = document.getElementById('checkout-price-stars');
+  if (rubPriceEl) rubPriceEl.textContent = `${formatPriceNum(finalRub)} ₽`;
+  if (starsPriceEl) starsPriceEl.textContent = `${formatPriceNum(finalStars)} ⭐️`;
+
+  document.querySelectorAll('[data-checkout-method]').forEach((card) => {
+    card.classList.toggle('active', card.dataset.checkoutMethod === paymentUIState.method);
+  });
+
+  const discRow = document.getElementById('checkout-discount-row');
+  const discCode = document.getElementById('checkout-discount-code');
+  const discVal = document.getElementById('checkout-discount-val');
+  const totalOld = document.getElementById('checkout-total-old');
+  const totalEl = document.getElementById('checkout-total-price');
+  const payLabel = document.getElementById('checkout-pay-label');
+
+  if (discRow && pct > 0) {
+    discRow.classList.remove('hidden');
+    if (discCode) discCode.textContent = paymentUIState.promoCode;
+    if (discVal) discVal.textContent = `-${pct}%`;
+  } else if (discRow) {
+    discRow.classList.add('hidden');
+  }
+
+  if (totalOld) {
+    if (pct > 0 && finalCur < baseCur) {
+      totalOld.textContent = `${formatPriceNum(baseCur)} ${unit}`;
+      totalOld.classList.remove('hidden');
+    } else {
+      totalOld.classList.add('hidden');
+    }
+  }
+
+  const formattedTotal = `${formatPriceNum(finalCur)} ${unit}`;
+  if (totalEl) totalEl.textContent = formattedTotal;
+  if (payLabel && !paymentUIState.isSubmitting) {
+    payLabel.textContent = `Оплатить ${formattedTotal}`;
+  }
+}
+
+function setCheckoutLoading(loading) {
+  paymentUIState.isSubmitting = loading;
+  const btn = document.getElementById('btn-checkout-pay');
+  const spinner = document.getElementById('checkout-pay-spinner');
+  const label = document.getElementById('checkout-pay-label');
+  if (btn) btn.disabled = loading;
+  if (spinner) spinner.classList.toggle('hidden', !loading);
+  if (label && loading) {
+    label.textContent = 'Создаём счёт…';
+  } else if (!loading) {
+    updateCheckoutSheetUI();
+  }
+}
+
+function openCheckoutSheet(planKey) {
+  paymentUIState.plan = PAYMENT_PLANS[planKey] ? planKey : 'month';
+  const modal = document.getElementById('payment-checkout-modal');
+  const stepPay = document.getElementById('checkout-step-pay');
+  const stepSuccess = document.getElementById('checkout-step-success');
+  if (!modal) return;
+
+  stepPay?.classList.remove('hidden');
+  stepSuccess?.classList.add('hidden');
+  setCheckoutLoading(false);
+  updateCheckoutSheetUI();
+  modal.classList.remove('hidden');
+}
+
+function closeCheckoutSheet() {
+  const modal = document.getElementById('payment-checkout-modal');
+  if (modal) modal.classList.add('hidden');
+  setCheckoutLoading(false);
+}
+
+function showCheckoutSuccess(plan) {
+  const stepPay = document.getElementById('checkout-step-pay');
+  const stepSuccess = document.getElementById('checkout-step-success');
+  const subEl = document.getElementById('checkout-success-sub');
+
+  stepPay?.classList.add('hidden');
+  stepSuccess?.classList.remove('hidden');
+  if (subEl) subEl.textContent = `${plan.name} · ${plan.daysLabel}`;
+
+  // Мгновенно активируем PRO на клиенте и синхронизируемся с сервером
+  localStorage.setItem('klim_tarot_pro_granted', 'true');
+  localStorage.setItem('klim_tarot_pro_mode', 'true');
+  state.isProMode = true;
+  state.proDays = (state.proDays || 0) + plan.days;
+  const baseTs = state.proExpiresAt && state.proExpiresAt > Date.now() ? state.proExpiresAt : Date.now();
+  state.proExpiresAt = baseTs + plan.days * 86400000;
+  CloudSync.set('klim_tarot_pro_days', state.proDays);
+  CloudSync.set('klim_tarot_pro_exp', state.proExpiresAt);
+
+  if (paymentUIState.promoCode === 'FORTUNA25') {
+    localStorage.removeItem('klim_tarot_promo_discount');
+  }
+
+  sound.playShuffle();
+  haptic('success');
+  updateProDaysUI();
+  updateProModeUI();
+  updateProfileUI();
+  setTimeout(() => syncWithServer(), 1200);
+}
+
+async function startInAppPayment() {
+  if (paymentUIState.isSubmitting) return;
+  const planKey = paymentUIState.plan;
+  const method = paymentUIState.method;
+  const plan = PAYMENT_PLANS[planKey] || PAYMENT_PLANS.month;
+
+  sound.playTap();
+  haptic('medium');
+  setCheckoutLoading(true);
+
+  const fallbackToChat = () => {
+    setCheckoutLoading(false);
+    const prefix = method === 'stars' ? 'pay_stars_' : 'pay_';
+    const checkoutUrl = `https://t.me/MysticalTarotKlimBot?start=${prefix}${planKey}`;
+    if (tg?.openTelegramLink) {
+      tg.openTelegramLink(checkoutUrl);
+      try { tg.close(); } catch (_) {}
+    } else {
+      window.location.href = checkoutUrl;
+    }
+  };
+
+  try {
+    const res = await api.apiCreateInvoice({
+      plan: planKey,
+      method,
+      promoCode: paymentUIState.promoCode,
+    });
+
+    if (res?.invoiceUrl && typeof tg?.openInvoice === 'function') {
+      setCheckoutLoading(false);
+      tg.openInvoice(res.invoiceUrl, (status) => {
+        if (status === 'paid') {
+          showCheckoutSuccess(plan);
+        } else if (status === 'failed') {
+          haptic('error');
+          showToast('Не удалось провести оплату. Попробуйте снова.');
+        }
+      });
+      return;
+    }
+
+    if (res?.invoiceUrl && tg?.openTelegramLink) {
+      setCheckoutLoading(false);
+      tg.openTelegramLink(res.invoiceUrl);
+      return;
+    }
+
+    fallbackToChat();
+  } catch (err) {
+    console.warn('In-app invoice fallback:', err?.message || err);
+    fallbackToChat();
+  }
+}
+
+function initInAppPayments() {
+  // Автоподстановка выигранной скидки 25% из Колеса Фортуны
+  const savedPromo = localStorage.getItem('klim_tarot_promo_discount');
+  if (savedPromo === '25') {
+    paymentUIState.promoCode = 'FORTUNA25';
+    paymentUIState.discountPct = 25;
+    const promoInput = document.getElementById('plans-promo-input');
+    const promoStatus = document.getElementById('plans-promo-status');
+    if (promoInput) promoInput.value = 'FORTUNA25';
+    if (promoStatus) {
+      promoStatus.textContent = '✓ Промокод FORTUNA25 (-25%)';
+      promoStatus.classList.remove('hidden', 'is-error');
+    }
+  }
+
+  // Переключатель валюты на экране тарифов
+  document.querySelectorAll('#plans-method-switch .pay-method-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      sound.playTap();
+      haptic('light');
+      paymentUIState.method = tab.dataset.method === 'stars' ? 'stars' : 'rub';
+      document.querySelectorAll('#plans-method-switch .pay-method-tab').forEach((t) => {
+        t.classList.toggle('active', t === tab);
+      });
+      updatePlanCardsPrices();
+      updateCheckoutSheetUI();
+    });
+  });
+
+  // Кнопки выбора тарифа -> открывают шторку оплаты прямо внутри Mini App
+  document.querySelectorAll('.btn-plan-select').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playTap();
+      haptic('medium');
+      openCheckoutSheet(btn.dataset.plan || 'month');
+    });
+  });
+
+  // Применение промокода
+  const applyPromo = async () => {
+    const input = document.getElementById('plans-promo-input');
+    const statusEl = document.getElementById('plans-promo-status');
+    const raw = (input?.value || '').trim().toUpperCase();
+    sound.playTap();
+
+    if (!raw) {
+      paymentUIState.promoCode = '';
+      paymentUIState.discountPct = 0;
+      statusEl?.classList.add('hidden');
+      updatePlanCardsPrices();
+      updateCheckoutSheetUI();
+      return;
+    }
+
+    let pct = LOCAL_PROMO_MAP[raw] || 0;
+    try {
+      const res = await api.apiCheckPromo(raw);
+      if (res && typeof res.discountPercent === 'number') {
+        pct = res.discountPercent;
+      }
+    } catch (_) {}
+
+    if (pct > 0) {
+      paymentUIState.promoCode = raw;
+      paymentUIState.discountPct = pct;
+      haptic('success');
+      if (statusEl) {
+        statusEl.textContent = `✓ Промокод ${raw} (-${pct}%)`;
+        statusEl.classList.remove('hidden', 'is-error');
+      }
+    } else {
+      paymentUIState.promoCode = '';
+      paymentUIState.discountPct = 0;
+      haptic('error');
+      if (statusEl) {
+        statusEl.textContent = 'Промокод не найден';
+        statusEl.classList.remove('hidden');
+        statusEl.classList.add('is-error');
+      }
+    }
+    updatePlanCardsPrices();
+    updateCheckoutSheetUI();
+  };
+
+  document.getElementById('btn-plans-promo-apply')?.addEventListener('click', applyPromo);
+  document.getElementById('plans-promo-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') applyPromo();
+  });
+
+  // Выбор способа оплаты внутри шторки
+  document.querySelectorAll('[data-checkout-method]').forEach((card) => {
+    card.addEventListener('click', () => {
+      sound.playTap();
+      haptic('light');
+      paymentUIState.method = card.dataset.checkoutMethod === 'stars' ? 'stars' : 'rub';
+      document.querySelectorAll('#plans-method-switch .pay-method-tab').forEach((t) => {
+        t.classList.toggle('active', t.dataset.method === paymentUIState.method);
+      });
+      updatePlanCardsPrices();
+      updateCheckoutSheetUI();
+    });
+  });
+
+  // Закрытие шторки и кнопка оплаты
+  document.getElementById('btn-checkout-close')?.addEventListener('click', () => {
+    sound.playTap();
+    closeCheckoutSheet();
+  });
+  document.getElementById('checkout-backdrop')?.addEventListener('click', closeCheckoutSheet);
+  document.getElementById('btn-checkout-done')?.addEventListener('click', () => {
+    sound.playTap();
+    closeCheckoutSheet();
+    navigateTo('profile');
+  });
+  document.getElementById('btn-checkout-pay')?.addEventListener('click', startInAppPayment);
+
+  updatePlanCardsPrices();
 }
 
 updateProDaysUI();
