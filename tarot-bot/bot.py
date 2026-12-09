@@ -896,7 +896,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=59"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=60"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -919,7 +919,11 @@ def user_has_pro(uid: int | None) -> bool:
         return False
 
 
-def get_user_webapp_url(uid: int | None = None, is_trial: bool = False) -> str:
+def get_user_webapp_url(
+    uid: int | None = None,
+    is_trial: bool = False,
+    is_ref_gift: bool = False,
+) -> str:
     """Возвращает персональный URL WebApp с HMAC-подписью (ts/sig) для безопасной авторизации."""
     if not WEBAPP_URL:
         return ""
@@ -929,6 +933,8 @@ def get_user_webapp_url(uid: int | None = None, is_trial: bool = False) -> str:
         params.append("pro=1")
     if is_trial:
         params.append("trial=1")
+    if is_ref_gift:
+        params.append("refgift=1")
     if uid is not None:
         params.append(f"uid={uid}")
         ts, sig = auth.sign_webapp_token(uid)
@@ -2087,8 +2093,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("friend_name", None)
 
     # 1. Обработка перехода на оплату тарифа (?start=pay_<plan_key> или ?start=pay_stars_<plan_key>)
-    if context.args:
-        arg = context.args[0].strip()
+    arg = context.args[0].strip() if context.args else ""
+    referred_via_link = False
+    if arg:
         if arg.startswith("pay_"):
             plan_arg = arg[4:]
             if plan_arg.startswith("stars_"):
@@ -2102,36 +2109,27 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     await payments.send_plan_invoice_to_chat(uid, context.bot, plan_key, method="rub")
                     return ConversationHandler.END
 
-        # Обработка реферального перехода (?start=ref_<id>)
+        # Регистрация отложенного реферала (?start=ref_<id>): бонус рефереру придёт строго после 1-го расклада друга!
         if arg.startswith("ref_") and arg[4:].isdigit():
             referrer_id = int(arg[4:])
-            ref_ok, ref_exp = payments.process_referral(referrer_id, uid, bonus_days=2, db_path=STATS_DB_PATH)
-            if ref_ok and ref_exp:
-                try:
-                    ref_pro_url = get_user_webapp_url(referrer_id)
-                    await context.bot.send_message(
-                        chat_id=referrer_id,
-                        text=(
-                            f"🎉 *Ваш друг присоединился по вашей ссылке!*\n\n"
-                            f"🎁 Вам начислено *+2 дня бесплатного режима PRO*!\n"
-                            f"⏳ Доступ активен до: `{ref_exp.strftime('%d.%m.%Y %H:%M МСК')}`.\n\n"
-                            f"Спасибо, что делитесь KLIM TAROT! 🔮"
-                        ),
-                        reply_markup=InlineKeyboardMarkup([
-                            [InlineKeyboardButton("🔮 Войти в KLIM TAROT ✨", web_app=WebAppInfo(url=ref_pro_url))]
-                        ]),
-                        parse_mode=ParseMode.MARKDOWN,
-                    )
-                except Exception as exc:
-                    logger.debug("Не удалось отправить уведомление рефереру %s: %s", referrer_id, exc)
+            referred_via_link = payments.record_pending_referral(referrer_id, uid, db_path=STATS_DB_PATH)
 
-    # 2. Подарок при первом входе: 3 дня бесплатного PRO-режима
-    trial_granted, trial_exp = payments.claim_trial_if_eligible(uid, days=3, db_path=STATS_DB_PATH)
+    # 2. Подарок при первом входе: если зашёл по ссылке друга — 24ч PRO от друга; иначе стандартный 24ч триал
+    if arg.startswith("ref_") and arg[4:].isdigit():
+        trial_granted, trial_exp = payments.claim_trial_if_eligible(
+            uid, days=0, hours=24, source="referral_24h", db_path=STATS_DB_PATH
+        )
+        ref_gift_flag = trial_granted or referred_via_link
+    else:
+        trial_granted, trial_exp = payments.claim_trial_if_eligible(
+            uid, days=0, hours=24, source="start", db_path=STATS_DB_PATH
+        )
+        ref_gift_flag = False
 
     # Синхронизируем персональный MenuButton в Telegram для пользователей с PRO
     if uid:
         try:
-            user_url = get_user_webapp_url(uid, is_trial=trial_granted)
+            user_url = get_user_webapp_url(uid, is_trial=trial_granted, is_ref_gift=ref_gift_flag)
             has_pro = user_has_pro(uid)
             menu_btn_text = "🔮 Таро PRO" if has_pro else "🔮 Таро"
             await context.bot.set_chat_menu_button(
@@ -2143,13 +2141,18 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     welcome_caption = WELCOME_TEXT
     if trial_granted and trial_exp:
+        gift_title = (
+            "🎁 *ТЕБЕ ПОДАРОК ОТ ДРУГА: 24 ЧАСА РЕЖИМА PRO БЕСПЛАТНО!*"
+            if ref_gift_flag
+            else "🎁 *ВАМ ПОДАРОК: 24 ЧАСА РЕЖИМА PRO БЕСПЛАТНО!*"
+        )
         welcome_caption = (
-            f"🎁 *ВАМ ПОДАРОК: 3 ДНЯ РЕЖИМА PRO БЕСПЛАТНО!* 🎁\n\n"
-            f"Вам открыт полный доступ ко всем закрытым функциям Таро до `{trial_exp.strftime('%d.%m.%Y %H:%M МСК')}`:\n"
-            f"• ⚡ Баланс 4 стихий, теневая карта (дно колоды) и квинтэссенция\n"
-            f"• 🃏 Выбор колоды (Старшие/Младшие арканы) и перевёрнутые карты\n"
-            f"• 🎯 Неограниченные расклады и персональный вопрос Оракулу\n\n"
-            f"💌 *Хотите ещё?* Пригласите друга и получите ещё *+2 дня PRO*!\n\n"
+            f"{gift_title}\n\n"
+            f"Полный доступ открыт до `{trial_exp.strftime('%d.%m.%Y %H:%M МСК')}`:\n"
+            f"• ⚡ Трезвый синтез, теневой аспект и 4 стихии\n"
+            f"• 💬 Уточняющие вопросы картам после расклада\n"
+            f"• 🃏 Безлимитные расклады и полная совместимость\n\n"
+            f"✨ *Сделайте первый расклад или откройте Карту дня в Mini App!*\n\n"
             + WELCOME_TEXT
         )
 
@@ -2697,6 +2700,12 @@ async def do_friend_spread(query, spread_key: str, friend_name: str, reader_firs
         )
     except Exception:
         pass
+    try:
+        ref_res = payments.activate_pending_referral(uid, db_path=STATS_DB_PATH)
+        if ref_res:
+            asyncio.create_task(payments.notify_referral_reward(ref_res))
+    except Exception:
+        pass
 
     # Build reading text
     compact = n > 5
@@ -2753,6 +2762,27 @@ async def do_friend_spread(query, spread_key: str, friend_name: str, reader_firs
             reply_markup=keyboard,
             parse_mode=ParseMode.MARKDOWN,
         )
+
+    # Отдельная виральная карточка-тизер для мгновенной пересылки другу с реф-кнопкой
+    first_pos = spread["positions"][0]
+    first_c, first_r = cards[0]
+    first_orient = "перевёрнутая" if first_r else "прямая"
+    first_meaning = (first_c["reversed"] if first_r else first_c["upright"]).split(",")[0].strip()
+    teaser_text = (
+        f"🔮 *Расклад «{spread['name']}» для {safe_friend}* (от {safe_reader})\n\n"
+        f"📌 *Суть ситуации:* {spread['desc']}\n"
+        f"🃏 *Карта 1 («{first_pos}»):* {first_c.get('emoji', '🃏')} *{first_c['name']}* ({first_orient}) — _{first_meaning}_\n\n"
+        f"🔒 *Истинные мотивы, тени расклада и главный совет карт скрыты.*\n"
+        f"👇 Нажмите кнопку ниже, чтобы открыть полный разбор в KLIM TAROT + получить 24 часа PRO бесплатно:"
+    )
+    teaser_kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔓 Открыть полный разбор и совет карт", url=f"https://t.me/MysticalTarotKlimBot?start=ref_{uid}")]
+    ])
+    await query.message.reply_text(
+        teaser_text,
+        reply_markup=teaser_kb,
+        parse_mode=ParseMode.MARKDOWN,
+    )
 
 
 # ─────────────────────────────────────────────────────────
@@ -2829,6 +2859,12 @@ async def do_card_of_day(query):
             "reversed": rev,
             "time": datetime.now(MSK_TZ).strftime("%d.%m %H:%M"),
         })
+        try:
+            ref_res = payments.activate_pending_referral(uid, db_path=STATS_DB_PATH)
+            if ref_res:
+                asyncio.create_task(payments.notify_referral_reward(ref_res))
+        except Exception:
+            pass
 
     orientation = "🔄 перевёрнутая" if rev else "⬆️ прямая"
     meaning = card["reversed"] if rev else card["upright"]
@@ -2979,6 +3015,12 @@ async def do_spread(query, spread_key: str):
         )
     except Exception:
         pass
+    try:
+        ref_res = payments.activate_pending_referral(uid, db_path=STATS_DB_PATH)
+        if ref_res:
+            asyncio.create_task(payments.notify_referral_reward(ref_res))
+    except Exception:
+        pass
 
     # ── Строим текст результата ──────────────────────────
     compact = n > 5  # для больших раскладов — компактный формат карт
@@ -3039,6 +3081,27 @@ async def do_spread(query, spread_key: str):
             reply_markup=keyboard,
             parse_mode=ParseMode.MARKDOWN,
         )
+
+    # Отдельная виральная карточка-тизер для мгновенной пересылки другу с реф-кнопкой
+    first_pos = spread["positions"][0]
+    first_c, first_r = cards[0]
+    first_orient = "перевёрнутая" if first_r else "прямая"
+    first_meaning = (first_c["reversed"] if first_r else first_c["upright"]).split(",")[0].strip()
+    teaser_text = (
+        f"🔮 *Расклад «{spread['name']}» для {safe_friend}* (от {safe_reader})\n\n"
+        f"📌 *Суть ситуации:* {spread['desc']}\n"
+        f"🃏 *Карта 1 («{first_pos}»):* {first_c.get('emoji', '🃏')} *{first_c['name']}* ({first_orient}) — _{first_meaning}_\n\n"
+        f"🔒 *Истинные мотивы, тени расклада и главный совет карт скрыты.*\n"
+        f"👇 Нажмите кнопку ниже, чтобы открыть полный разбор в KLIM TAROT + получить 24 часа PRO бесплатно:"
+    )
+    teaser_kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔓 Открыть полный разбор и совет карт", url=f"https://t.me/MysticalTarotKlimBot?start=ref_{uid}")]
+    ])
+    await query.message.reply_text(
+        teaser_text,
+        reply_markup=teaser_kb,
+        parse_mode=ParseMode.MARKDOWN,
+    )
 
 
 # ─────────────────────────────────────────────────────────

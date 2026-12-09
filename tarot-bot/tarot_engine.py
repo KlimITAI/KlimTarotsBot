@@ -292,6 +292,34 @@ def compute_spread_extras(
     quint_num = _reduce_to_arcana(total_val)
     quint_card = _arcana_by_number(quint_num)
 
+    # 4. Глубокий анализ «Тени» (где человек сливает ресурс или обманывает себя)
+    shadow_triggers = [(c, r) for c, r in drawn if c["id"] in _ILLUSION_IDS or c["id"] in _STAGNATION_IDS or r]
+    if shadow_triggers:
+        t_c, t_r = shadow_triggers[0]
+        t_kw = _card_kw(t_c, t_r)
+        if t_c["id"] in _ILLUSION_IDS:
+            shadow_aspect = (
+                f"Утечка энергии через самообман и домыслы («{t_c['name']}»{' 🔄' if t_r else ''}: {t_kw}). "
+                "Вы подменяете проверку реальности эмоциональными версиями и оттягиваете неприятный факт."
+            )
+        elif t_c["id"] in _STAGNATION_IDS:
+            shadow_aspect = (
+                f"Утечка в пассивное удержание («{t_c['name']}»: {t_kw}). "
+                "Вы тратите силы на сохранение статуса-кво, который уже перестал давать результат."
+            )
+        else:
+            shadow_aspect = (
+                f"Подавленный импульс по перевёрнутой «{t_c['name']}» ({t_kw}): "
+                "внутренний конфликт заставляет саботировать решение или перекладывать выбор на обстоятельства."
+            )
+    elif suit_counts["swords"] >= 2 and suit_counts["pentacles"] == 0:
+        shadow_aspect = "Слив ресурса в бесконечный мысленный анализ и тревожные диалоги без выхода в измеримое действие."
+    else:
+        shadow_aspect = (
+            f"Риск скрытой самоуверенности за счёт фоновой «{sh_card['name']}» ({sh_kw}): "
+            "недооценка цены ошибки может обнулить сильную позицию."
+        )
+
     return {
         "shadowCard": {
             "card": sh_card,
@@ -302,6 +330,7 @@ def compute_spread_extras(
                 f"{sh_card.get('advice', '')}"
             ),
         },
+        "shadowAspect": shadow_aspect,
         "elementsBalance": {
             "counts": {
                 "Огонь (Жезлы)": suit_counts["wands"],
@@ -321,6 +350,98 @@ def compute_spread_extras(
             ),
         },
     }
+
+
+def answer_reading_followup(
+    cards: list[dict],
+    positions: list[str] | None = None,
+    original_question: str = "",
+    followup_question: str = "",
+) -> str:
+    """
+    Контекстный аналитический ответ PRO-чата по уже вытянутому раскладу (без воды и сглаживания углов).
+    Учитывает арканы, их перевёрнутость, доминирующие стихии и фокус нового вопроса.
+    """
+    parsed: list[tuple[dict, bool]] = []
+    for item in cards or []:
+        if not isinstance(item, dict):
+            continue
+        c_raw = item.get("card") if isinstance(item.get("card"), dict) else item
+        cid = str(c_raw.get("id") or "")
+        card_obj = CARD_BY_ID.get(cid) or c_raw
+        if card_obj and card_obj.get("name"):
+            parsed.append((card_obj, bool(item.get("reversed"))))
+
+    if not parsed:
+        return "В раскладе недостаточно карт для уточнения. Сделайте новый расклад."
+
+    q = (followup_question or "").strip()
+    q_low = q.lower()
+    first_c, first_r = parsed[0]
+    last_c, last_r = parsed[-1]
+    crises = [(c, r) for c, r in parsed if c.get("id") in _CRISIS_IDS]
+    illusions = [(c, r) for c, r in parsed if c.get("id") in _ILLUSION_IDS]
+    rev_cards = [(c, r) for c, r in parsed if r]
+
+    # Определяем фокус уточняющего вопроса и наиболее релевантную карту связки
+    anchor_c, anchor_r = last_c, last_r
+    focus_label = "общей динамики расклада"
+    if any(w in q_low for w in ("когда", "срок", "долго", "скоро", "время")):
+        focus_label = "темпа и сроков развития"
+        anchor_c, anchor_r = (first_c, first_r) if any(c.get("suit") == "wands" for c, _ in parsed) else (last_c, last_r)
+        if anchor_r or anchor_c.get("id") in _STAGNATION_IDS:
+            time_note = f"По «{anchor_c['name']}» процесс заторможен: быстрых сроков не ждите, пока не снят блок «{_card_kw(anchor_c, anchor_r)}»."
+        elif anchor_c.get("suit") in ("wands", "swords"):
+            time_note = f"Карта «{anchor_c['name']}» задаёт резкий темп: ключевой сдвиг проявится в ближайшие дни или недели при вашей инициативе."
+        else:
+            time_note = f"По «{anchor_c['name']}» динамика накопительная: результат сложится через 1–3 цикла конкретных шагов."
+    elif any(w in q_low for w in ("деньг", "работ", "бизн", "доход", "проект", "куп", "прод", "карьер")):
+        focus_label = "финансов и практического результата"
+        pents = [(c, r) for c, r in parsed if c.get("suit") == "pentacles" or c.get("id") in ("emperor", "magician", "wheel")]
+        if pents:
+            anchor_c, anchor_r = pents[-1]
+        time_note = (
+            f"В деньгах опора/риск сходится на «{anchor_c['name']}» ({_card_kw(anchor_c, anchor_r)}): "
+            + ("остерегайтесь непросчитанных обязательств и просадок." if anchor_r or anchor_c.get("id") in _CRISIS_IDS else "окупается только точный расчёт и фиксация условий на бумаге.")
+        )
+    elif any(w in q_low for w in ("любо", "он ", "она ", "партн", "чувств", "отнош", "напиш", "вернет", "измен", "скрывает")):
+        focus_label = "мотивов и динамики отношений"
+        cups = [(c, r) for c, r in parsed if c.get("suit") == "cups" or c.get("id") in ("lovers", "devil", "moon", "empress")]
+        if cups:
+            anchor_c, anchor_r = cups[-1]
+        time_note = (
+            f"По теме партнёрства решающей становится «{anchor_c['name']}»{' (перевёрнутая)' if anchor_r else ''} — «{_card_kw(anchor_c, anchor_r)}». "
+            + ("Здесь есть недосказанность или защитная реакция — слова стоит проверять поступками." if anchor_r or anchor_c.get("id") in _ILLUSION_IDS | _CRISIS_IDS else "Позиция прямая, но держится на взаимных границах, а не на догадках.")
+        )
+    elif any(w in q_low for w in ("почему", "причин", "виноват", "ошибк", "меша", "блокир")):
+        focus_label = "корня проблемы"
+        if crises:
+            anchor_c, anchor_r = crises[0]
+        elif rev_cards:
+            anchor_c, anchor_r = rev_cards[0]
+        time_note = f"Корень сбоя чётко показан в «{anchor_c['name']}»: тема «{_card_kw(anchor_c, anchor_r)}» создаёт основной перекос в этой связке."
+    else:
+        time_note = f"Старший вектор вопроса упирается в финальную «{last_c['name']}» ({_card_kw(last_c, last_r)}), опирающуюся на «{first_c['name']}»."
+
+    risk_line = (
+        f"Главная ловушка сейчас — «{crises[0][0]['name']}» ({_card_kw(*crises[0])}): игнорировать её нельзя."
+        if crises
+        else (
+            f"Иллюзия по «{illusions[0][0]['name']}» мешает видеть картину целиком."
+            if illusions
+            else f"Тень вопроса связана с перевёрнутой «{rev_cards[0][0]['name']}» ({_card_kw(*rev_cards[0])})."
+            if rev_cards
+            else "Резких внутренних блоков нет — решает дисциплина исполнения."
+        )
+    )
+
+    advice = anchor_c.get("advice") or last_c.get("advice") or ""
+    q_ctx = f" (в связке с исходным вопросом «{original_question.strip()[:60]}»)" if original_question and original_question.strip() else ""
+    return (
+        f"🔍 Разбор вопроса{q_ctx} в фокусе {focus_label}:\n"
+        f"{time_note} {risk_line}\n"
+        f"🎯 Конкретный шаг: {advice}"
+    )
 
 
 def _build_blind_spot(drawn: list[tuple[dict, bool]], suit_counts: dict[str, int], rev_count: int) -> str:

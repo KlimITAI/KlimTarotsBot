@@ -110,6 +110,8 @@ def init_db(db_path: Path | None = None) -> None:
                 source TEXT DEFAULT 'bot',
                 outcome TEXT DEFAULT '',
                 note TEXT DEFAULT '',
+                is_favorite INTEGER NOT NULL DEFAULT 0,
+                followups_json TEXT DEFAULT '[]',
                 created_at TEXT NOT NULL
             )
             """
@@ -121,12 +123,25 @@ def init_db(db_path: Path | None = None) -> None:
         for col, ddl in {
             "outcome": "ALTER TABLE readings_history ADD COLUMN outcome TEXT DEFAULT ''",
             "note": "ALTER TABLE readings_history ADD COLUMN note TEXT DEFAULT ''",
+            "is_favorite": "ALTER TABLE readings_history ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
+            "followups_json": "ALTER TABLE readings_history ADD COLUMN followups_json TEXT DEFAULT '[]'",
         }.items():
             if col not in reading_cols:
                 try:
                     conn.execute(ddl)
                 except Exception:
                     pass
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_spread_quota (
+                user_id INTEGER NOT NULL,
+                day_key TEXT NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, day_key)
+            )
+            """
+        )
 
         conn.execute(
             """
@@ -459,7 +474,7 @@ def _prune_user_readings(conn, user_id: int) -> None:
     conn.execute(
         """
         DELETE FROM readings_history
-        WHERE user_id = ? AND id NOT IN (
+        WHERE user_id = ? AND COALESCE(is_favorite, 0) = 0 AND id NOT IN (
             SELECT id FROM readings_history WHERE user_id = ? ORDER BY id DESC LIMIT ?
         )
         """,
@@ -476,76 +491,224 @@ def count_user_history(user_id: int, db_path: Path | None = None) -> int:
     return int(row[0]) if row else 0
 
 
+def _decode_reading_row(r) -> dict:
+    try:
+        cards = json.loads(r["cards_json"])
+    except (json.JSONDecodeError, TypeError):
+        cards = []
+    raw_synth = r["synthesis_json"] or ""
+    synthesis = None
+    if isinstance(raw_synth, str) and raw_synth.strip().startswith("{"):
+        try:
+            synthesis = json.loads(raw_synth)
+        except (json.JSONDecodeError, TypeError):
+            synthesis = None
+    try:
+        followups = json.loads(r["followups_json"] or "[]")
+        if not isinstance(followups, list):
+            followups = []
+    except (json.JSONDecodeError, TypeError):
+        followups = []
+    return {
+        "id": r["id"],
+        "spreadKey": r["spread_key"],
+        "spreadName": r["spread_name"],
+        "friendName": r["friend_name"],
+        "question": r["question"] or "",
+        "cards": cards,
+        "synthesis": synthesis,
+        "source": r["source"],
+        "outcome": r["outcome"] or "",
+        "note": r["note"] or "",
+        "isFavorite": bool(r["is_favorite"]),
+        "followups": followups,
+        "time": r["created_at"],
+    }
+
+
 def get_user_history(
     user_id: int,
     limit: int = config.HISTORY_LIMIT,
     db_path: Path | None = None,
     offset: int = 0,
+    favorites_only: bool = False,
 ) -> list[dict]:
+    where_extra = " AND COALESCE(is_favorite, 0) = 1" if favorites_only else ""
     with get_conn(db_path) as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT id, spread_key, spread_name, friend_name, question, cards_json, synthesis_json,
-                   source, COALESCE(outcome, '') AS outcome, COALESCE(note, '') AS note, created_at
+                   source, COALESCE(outcome, '') AS outcome, COALESCE(note, '') AS note,
+                   COALESCE(is_favorite, 0) AS is_favorite,
+                   COALESCE(followups_json, '[]') AS followups_json,
+                   created_at
             FROM readings_history
-            WHERE user_id = ?
+            WHERE user_id = ?{where_extra}
             ORDER BY id DESC
             LIMIT ? OFFSET ?
             """,
             (user_id, limit, max(0, int(offset))),
         ).fetchall()
-    out = []
-    for r in rows:
-        try:
-            cards = json.loads(r["cards_json"])
-        except (json.JSONDecodeError, TypeError):
-            cards = []
-        raw_synth = r["synthesis_json"] or ""
-        synthesis = None
-        if isinstance(raw_synth, str) and raw_synth.strip().startswith("{"):
-            try:
-                synthesis = json.loads(raw_synth)
-            except (json.JSONDecodeError, TypeError):
-                synthesis = None
-        out.append({
-            "id": r["id"],
-            "spreadKey": r["spread_key"],
-            "spreadName": r["spread_name"],
-            "friendName": r["friend_name"],
-            "question": r["question"] or "",
-            "cards": cards,
-            "synthesis": synthesis,
-            "source": r["source"],
-            "outcome": r["outcome"] or "",
-            "note": r["note"] or "",
-            "time": r["created_at"],
-        })
-    return out
+    return [_decode_reading_row(r) for r in rows]
 
 
-_ALLOWED_OUTCOMES = {"", "hit", "partial", "miss"}
+_ALLOWED_OUTCOMES = {"", "hit", "in_progress", "partial", "miss"}
 
 
 def update_reading_note(
     user_id: int,
     reading_id: int,
-    outcome: str = "",
-    note: str = "",
+    outcome: str | None = None,
+    note: str | None = None,
+    is_favorite: bool | None = None,
     db_path: Path | None = None,
 ) -> bool:
-    """Обновляет отметку сбываемости и заметку дневника для расклада пользователя."""
-    clean_outcome = outcome if outcome in _ALLOWED_OUTCOMES else ""
-    clean_note = (note or "").strip()[:500]
+    """Обновляет статус результата, заметку и/или флаг избранного для расклада пользователя."""
+    sets = []
+    params: list = []
+    if outcome is not None:
+        norm = "in_progress" if outcome == "partial" else outcome
+        sets.append("outcome = ?")
+        params.append(norm if norm in _ALLOWED_OUTCOMES else "")
+    if note is not None:
+        sets.append("note = ?")
+        params.append(str(note).strip()[:500])
+    if is_favorite is not None:
+        sets.append("is_favorite = ?")
+        params.append(1 if is_favorite else 0)
+    if not sets:
+        return False
+    params.extend([int(reading_id), int(user_id)])
     with get_conn(db_path) as conn:
         cur = conn.execute(
-            """
-            UPDATE readings_history
-            SET outcome = ?, note = ?
-            WHERE id = ? AND user_id = ?
-            """,
-            (clean_outcome, clean_note, int(reading_id), int(user_id)),
+            f"UPDATE readings_history SET {', '.join(sets)} WHERE id = ? AND user_id = ?",
+            tuple(params),
         )
         return cur.rowcount > 0
+
+
+def append_reading_followup(
+    user_id: int,
+    reading_id: int,
+    question: str,
+    answer: str,
+    max_followups: int = config.PRO_FOLLOWUP_LIMIT,
+    db_path: Path | None = None,
+) -> tuple[bool, list[dict], str]:
+    """Атомарно добавляет уточняющий вопрос PRO-чата к раскладу (строго до max_followups на расклад)."""
+    now_iso = datetime.now(config.MSK_TZ).strftime("%d.%m %H:%M")
+    with get_conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT COALESCE(followups_json, '[]') AS fj FROM readings_history WHERE id = ? AND user_id = ?",
+            (int(reading_id), int(user_id)),
+        ).fetchone()
+        if not row:
+            return False, [], "not_found"
+        try:
+            items = json.loads(row["fj"] or "[]")
+            if not isinstance(items, list):
+                items = []
+        except (json.JSONDecodeError, TypeError):
+            items = []
+        if len(items) >= max_followups:
+            return False, items, "limit_reached"
+        items.append({"q": question[:240], "a": answer[:800], "ts": now_iso})
+        conn.execute(
+            "UPDATE readings_history SET followups_json = ? WHERE id = ? AND user_id = ?",
+            (json.dumps(items, ensure_ascii=False), int(reading_id), int(user_id)),
+        )
+    return True, items, "ok"
+
+
+def get_reading_by_id(user_id: int, reading_id: int, db_path: Path | None = None) -> dict | None:
+    with get_conn(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id, spread_key, spread_name, friend_name, question, cards_json, synthesis_json,
+                   source, COALESCE(outcome, '') AS outcome, COALESCE(note, '') AS note,
+                   COALESCE(is_favorite, 0) AS is_favorite,
+                   COALESCE(followups_json, '[]') AS followups_json,
+                   created_at
+            FROM readings_history WHERE id = ? AND user_id = ?
+            """,
+            (int(reading_id), int(user_id)),
+        ).fetchone()
+    return _decode_reading_row(row) if row else None
+
+
+def claim_daily_spread_quota(
+    user_id: int,
+    limit: int = config.FREE_DAILY_SPREADS_LIMIT,
+    db_path: Path | None = None,
+) -> tuple[bool, int]:
+    """
+    Атомарно резервирует 1 бесплатный дневной расклад по МСК.
+    Возвращает (разрешено, текущее_использовано_сегодня).
+    """
+    if not user_id or user_id == config.OWNER_TELEGRAM_ID:
+        return True, 0
+    day_key = datetime.now(config.MSK_TZ).strftime("%Y-%m-%d")
+    with get_conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT count FROM daily_spread_quota WHERE user_id = ? AND day_key = ?",
+            (user_id, day_key),
+        ).fetchone()
+        cur_count = int(row["count"]) if row else 0
+        if cur_count >= limit:
+            return False, cur_count
+        conn.execute(
+            """
+            INSERT INTO daily_spread_quota (user_id, day_key, count)
+            VALUES (?, ?, 1)
+            ON CONFLICT(user_id, day_key) DO UPDATE SET count = count + 1
+            """,
+            (user_id, day_key),
+        )
+        return True, cur_count + 1
+
+
+def get_daily_spread_usage(
+    user_id: int,
+    limit: int = config.FREE_DAILY_SPREADS_LIMIT,
+    db_path: Path | None = None,
+) -> dict:
+    if not user_id:
+        return {"used": 0, "limit": limit, "remaining": limit}
+    day_key = datetime.now(config.MSK_TZ).strftime("%Y-%m-%d")
+    with get_conn(db_path) as conn:
+        row = conn.execute(
+            "SELECT count FROM daily_spread_quota WHERE user_id = ? AND day_key = ?",
+            (user_id, day_key),
+        ).fetchone()
+    used = int(row["count"]) if row else 0
+    return {"used": used, "limit": limit, "remaining": max(0, limit - used)}
+
+
+def get_user_practice_stats(user_id: int, db_path: Path | None = None) -> dict:
+    if not user_id:
+        return {"total": 0, "favorites": 0, "hit": 0, "in_progress": 0, "miss": 0, "accuracyPct": None}
+    with get_conn(db_path) as conn:
+        rows = conn.execute(
+            "SELECT COALESCE(outcome, '') AS o, COALESCE(is_favorite, 0) AS fav FROM readings_history WHERE user_id = ?",
+            (user_id,),
+        ).fetchall()
+    total = len(rows)
+    favs = sum(1 for r in rows if r["fav"])
+    hit = sum(1 for r in rows if r["o"] == "hit")
+    in_prog = sum(1 for r in rows if r["o"] in ("in_progress", "partial"))
+    miss = sum(1 for r in rows if r["o"] == "miss")
+    resolved = hit + miss
+    acc = int(round((hit / resolved) * 100)) if resolved > 0 else None
+    return {
+        "total": total,
+        "favorites": favs,
+        "hit": hit,
+        "in_progress": in_prog,
+        "miss": miss,
+        "accuracyPct": acc,
+    }
 
 
 def clear_user_history(user_id: int, db_path: Path | None = None) -> int:
@@ -675,16 +838,19 @@ def spend_shards_for_pro(
 
 
 def get_referral_leaderboard(limit: int = 10, db_path: Path | None = None) -> list[dict]:
-    # Считаем по таблице referrals (раньше счётчик users.referrals_count никогда не увеличивался — рейтинг был пуст)
+    # Считаем по таблице referrals только квалифицированных (activated) друзей
     with get_conn(db_path) as conn:
+        ref_cols = {r["name"] for r in conn.execute("PRAGMA table_info(referrals)").fetchall()}
+        where_clause = "WHERE COALESCE(r.status, 'activated') = 'activated'" if "status" in ref_cols else ""
         rows = conn.execute(
-            """
+            f"""
             SELECT r.referrer_id AS user_id,
                    COALESCE(u.username, '') AS username,
                    COALESCE(u.first_name, '') AS first_name,
                    COUNT(*) AS ref_cnt
             FROM referrals r
             LEFT JOIN users u ON u.user_id = r.referrer_id
+            {where_clause}
             GROUP BY r.referrer_id
             ORDER BY ref_cnt DESC, r.referrer_id ASC
             LIMIT ?
@@ -702,11 +868,12 @@ def get_referral_leaderboard(limit: int = 10, db_path: Path | None = None) -> li
         uname = f"@{r['username']}" if r["username"] else f"id{r['user_id']}"
         badge = badges[idx] if idx < len(badges) else "Искатель"
         cnt = int(r["ref_cnt"])
+        pro_days = min(config.REFERRAL_PRO_MAX_DAYS, cnt * config.REFERRAL_PRO_DAYS)
         res.append({
             "name": name,
             "user": uname,
             "count": cnt,
-            "days": f"+{cnt * config.REFERRAL_PRO_DAYS}",
+            "days": f"+{pro_days}" + (" + 🎁" if cnt > config.REFERRAL_PRO_MAX_FRIENDS else ""),
             "badge": badge,
         })
     return res

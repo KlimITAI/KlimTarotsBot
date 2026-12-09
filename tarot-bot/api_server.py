@@ -9,6 +9,7 @@
   • /api/history — история раскладов
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -145,7 +146,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v59",
+        "version": "v60",
     })
 
 
@@ -186,6 +187,30 @@ def _effective_cooldowns(uid: int, is_pro: bool, is_owner: bool) -> dict[str, in
     return database.get_all_cooldowns_ms(uid)
 
 
+def _fire_referral_activation(uid: int) -> bool:
+    """Активирует отложенный реферал при первом реальном гадании и шлёт уведомление рефереру."""
+    if not uid:
+        return False
+    ref_res = payments.activate_pending_referral(uid, db_path=config.STATS_DB_PATH)
+    if ref_res:
+        try:
+            asyncio.create_task(payments.notify_referral_reward(ref_res))
+        except Exception:
+            pass
+        return True
+    return False
+
+
+def _redact_card_for_paywall(drawn_item: dict) -> dict:
+    """Оставляет только визуал/название заблюренной 3+ карты, скрывая расшифровку на уровне API."""
+    c = dict(drawn_item.get("card") or {})
+    c["upright"] = "🔒 Доступно в PRO"
+    c["reversed"] = "🔒 Доступно в PRO"
+    c["story"] = "🔒 Полная трактовка карты итога и советы доступны с подпиской KLIM TAROT PRO."
+    c["advice"] = "Разблокируйте PRO (пробный тариф 10 дней за 99 ₽)."
+    return {"card": c, "reversed": bool(drawn_item.get("reversed")), "paywallRedacted": True}
+
+
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
@@ -199,14 +224,32 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
 
     period = tarot_engine.get_day_night_period(tz_offset)
     is_pro, pro_expires, pro_days = _user_pro_status(uid)
+    has_full = is_pro or user["is_owner"]
     wheel_info = database.get_wheel_and_shards(uid)
     cooldowns_ms = _effective_cooldowns(uid, is_pro, user["is_owner"])
     bonuses = database.get_active_bonuses(uid) if uid else {}
-    ref_stats = payments.get_user_referral_stats(uid, config.STATS_DB_PATH) if uid else {"count": 0, "bonusDays": 0}
+    ref_stats = payments.get_user_referral_stats(uid, config.STATS_DB_PATH)
+    daily_spreads = (
+        {"used": 0, "limit": 999, "remaining": 999}
+        if has_full
+        else database.get_daily_spread_usage(uid, config.FREE_DAILY_SPREADS_LIMIT)
+    )
+    tripwire = payments.get_tripwire_info(uid, has_full, config.STATS_DB_PATH)
+    auto_promo = payments.get_user_discount_bonus(uid, config.STATS_DB_PATH)
+    practice_stats = database.get_user_practice_stats(uid)
 
-    history_limit = config.PRO_HISTORY_LIMIT if (is_pro or user["is_owner"]) else config.FREE_HISTORY_LIMIT
+    history_limit = config.PRO_HISTORY_LIMIT if has_full else config.FREE_HISTORY_LIMIT
     history_total = database.count_user_history(uid) if uid else 0
     history_rows = database.get_user_history(uid, limit=history_limit) if uid else []
+    if not has_full:
+        for row in history_rows:
+            if len(row.get("cards") or []) >= 3:
+                row["cards"] = [
+                    row["cards"][0],
+                    row["cards"][1],
+                    *[_redact_card_for_paywall(it) for it in row["cards"][2:]],
+                ]
+                row["paywallLocked"] = True
     history_locked = max(0, history_total - len(history_rows))
 
     daily_payload = None
@@ -253,12 +296,18 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "bonuses": bonuses,
             "referralCount": ref_stats["count"],
             "referralBonusDays": ref_stats["bonusDays"],
+            "referralStats": ref_stats,
+            "dailySpreads": daily_spreads,
+            "tripwire": tripwire,
+            "autoPromo": auto_promo,
+            "practiceStats": practice_stats,
         },
         "period": period,
         "dailyCard": daily_payload,
         "history": history_rows,
         "historyTotal": history_total,
         "historyLocked": history_locked,
+        "freeHistoryLimit": config.FREE_HISTORY_LIMIT,
         "leaderboard": database.get_referral_leaderboard(limit=10),
     })
 
@@ -293,6 +342,7 @@ async def handle_daily(request: web.Request) -> web.Response:
         period["title"], [period["position"]], [(card, rev)]
     )
     reading_id = 0
+    ref_activated = False
     if uid:
         database.save_daily_card(uid, period["periodKey"], card["id"], rev)
         reading_id = database.save_reading(
@@ -305,6 +355,7 @@ async def handle_daily(request: web.Request) -> web.Response:
             source="webapp",
         )
         database.log_user_event(uid, user["username"], user["first_name"], "daily_card", f"{card['id']}:{rev}")
+        ref_activated = _fire_referral_activation(uid)
 
     return web.json_response({
         "card": card,
@@ -313,6 +364,7 @@ async def handle_daily(request: web.Request) -> web.Response:
         "period": period,
         "synthesis": synthesis,
         "readingId": reading_id,
+        "referralActivated": ref_activated,
     })
 
 
@@ -337,6 +389,21 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
 
     cooldown_kind = "friend" if friend_name else "spread"
     if uid and not has_full:
+        # 1. Дневной лимит для Free-пользователей: не более 2 полноценных раскладов в день
+        usage = database.get_daily_spread_usage(uid, config.FREE_DAILY_SPREADS_LIMIT)
+        if usage["used"] >= usage["limit"]:
+            return web.json_response(
+                {
+                    "status": "daily_limit",
+                    "used": usage["used"],
+                    "limit": usage["limit"],
+                    "trialPlan": payments.PLANS["trial"],
+                    "message": "Лимит 2 бесплатных расклада в день исчерпан. Откройте PRO (Пробный 10 дней за 99 ₽).",
+                },
+                status=429,
+            )
+
+        # 2. Атомарный кулдаун между раскладами
         rem_sec = database.claim_cooldown(uid, cooldown_kind)
         if rem_sec > 0:
             return web.json_response(
@@ -345,6 +412,20 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
                     "kind": cooldown_kind,
                     "remainingMs": rem_sec * 1000,
                     "cooldownsMs": _effective_cooldowns(uid, is_pro, user["is_owner"]),
+                },
+                status=429,
+            )
+
+        # 3. Атомарно списываем 1 дневную попытку
+        quota_ok, used_now = database.claim_daily_spread_quota(uid, config.FREE_DAILY_SPREADS_LIMIT)
+        if not quota_ok:
+            return web.json_response(
+                {
+                    "status": "daily_limit",
+                    "used": used_now,
+                    "limit": config.FREE_DAILY_SPREADS_LIMIT,
+                    "trialPlan": payments.PLANS["trial"],
+                    "message": "Лимит 2 бесплатных расклада в день исчерпан.",
                 },
                 status=429,
             )
@@ -370,6 +451,9 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
     else:
         locked_extras["shadow"] = True
 
+    if has_full:
+        allowed_extras["shadowAspect"] = raw_extras.get("shadowAspect")
+
     if has_full or "elements" in bonuses:
         allowed_extras["elementsBalance"] = raw_extras.get("elementsBalance")
         allowed_extras["quint"] = raw_extras.get("quint")
@@ -379,6 +463,8 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
     reading["extras"] = allowed_extras
     reading["extrasLocked"] = locked_extras
 
+    # Сохраняем полный расклад в БД до маскировки, чтобы при покупке PRO вся история сразу открылась
+    ref_activated = False
     if uid:
         reading_id = database.save_reading(
             user_id=uid,
@@ -394,8 +480,33 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
         database.log_user_event(
             uid, user["username"], user["first_name"], f"spread:{spread_key}", f"cards={len(reading['drawn'])}"
         )
+        ref_activated = _fire_referral_activation(uid)
 
+    # Free-пейволл на расклады от 3+ карт: 1 и 2 полностью, 3+ и синтез заблюрены
+    paywall_locked = (not has_full) and (len(reading["drawn"]) >= 3)
+    reading["paywallLocked"] = paywall_locked
+    if paywall_locked:
+        reading["drawn"] = [
+            reading["drawn"][0],
+            reading["drawn"][1],
+            *[_redact_card_for_paywall(it) for it in reading["drawn"][2:]],
+        ]
+        reading["synthesis"] = {
+            "intro": reading["synthesis"].get("intro", ""),
+            "arc": "🔒 Полная динамика итога и трезвый разбор доступны в PRO.",
+            "blindSpot": "🔒 Слепая зона и прогноз открываются в режиме PRO.",
+            "keyAdvice": "🔒 Разблокируйте итог и совет карт с подпиской PRO (10 дней за 99 ₽).",
+            "tone": reading["synthesis"].get("tone", "pragmatic"),
+            "paywallRedacted": True,
+        }
+
+    reading["referralActivated"] = ref_activated
     reading["cooldownsMs"] = _effective_cooldowns(uid, is_pro, user["is_owner"])
+    reading["dailySpreads"] = (
+        {"used": 0, "limit": 999, "remaining": 999}
+        if has_full
+        else database.get_daily_spread_usage(uid, config.FREE_DAILY_SPREADS_LIMIT)
+    )
     return web.json_response(reading)
 
 
@@ -501,23 +612,35 @@ async def handle_history_get(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
     if not uid:
-        return web.json_response({"status": "ok", "history": [], "total": 0, "lockedCount": 0})
+        return web.json_response({"status": "ok", "history": [], "total": 0, "lockedCount": 0, "freeLimit": config.FREE_HISTORY_LIMIT})
     is_pro, _, _ = _user_pro_status(uid)
-    max_limit = config.PRO_HISTORY_LIMIT if (is_pro or user["is_owner"]) else config.FREE_HISTORY_LIMIT
+    has_full = is_pro or user["is_owner"]
+    max_limit = config.PRO_HISTORY_LIMIT if has_full else config.FREE_HISTORY_LIMIT
+    favorites_only = request.query.get("favorites") in ("1", "true")
     req_offset = 0
     try:
         req_offset = max(0, int(request.query.get("offset", "0") or 0))
     except Exception:
         pass
     total = database.count_user_history(uid)
-    rows = database.get_user_history(uid, limit=max_limit, offset=req_offset)
-    locked_count = max(0, total - len(rows)) if req_offset == 0 and not (is_pro or user["is_owner"]) else 0
+    rows = database.get_user_history(uid, limit=max_limit, offset=req_offset, favorites_only=favorites_only)
+    if not has_full:
+        for row in rows:
+            if len(row.get("cards") or []) >= 3:
+                row["cards"] = [
+                    row["cards"][0],
+                    row["cards"][1],
+                    *[_redact_card_for_paywall(it) for it in row["cards"][2:]],
+                ]
+                row["paywallLocked"] = True
+    locked_count = max(0, total - len(rows)) if (req_offset == 0 and not has_full and not favorites_only) else 0
     return web.json_response({
         "status": "ok",
         "history": rows,
         "total": total,
         "lockedCount": locked_count,
         "freeLimit": config.FREE_HISTORY_LIMIT,
+        "practiceStats": database.get_user_practice_stats(uid),
     })
 
 
@@ -531,12 +654,73 @@ async def handle_history_patch(request: web.Request) -> web.Response:
     if not reading_id:
         return web.json_response({"status": "error", "message": "Некорректный ID записи."}, status=400)
     body = await request.json() if request.can_read_body else {}
-    outcome = str(body.get("outcome") or "").strip()
-    note = str(body.get("note") or "").strip()
-    ok = database.update_reading_note(uid, reading_id, outcome=outcome, note=note)
+    outcome = str(body["outcome"]).strip() if "outcome" in body and body["outcome"] is not None else None
+    note = str(body["note"]).strip() if "note" in body and body["note"] is not None else None
+    is_fav = bool(body["isFavorite"]) if "isFavorite" in body else None
+    ok = database.update_reading_note(uid, reading_id, outcome=outcome, note=note, is_favorite=is_fav)
     if not ok:
         return web.json_response({"status": "error", "message": "Запись не найдена."}, status=404)
-    return web.json_response({"status": "ok", "id": reading_id, "outcome": outcome, "note": note[:500]})
+    return web.json_response({
+        "status": "ok",
+        "id": reading_id,
+        "outcome": outcome,
+        "note": note[:500] if note is not None else None,
+        "isFavorite": is_fav,
+        "practiceStats": database.get_user_practice_stats(uid),
+    })
+
+
+async def handle_reading_followup(request: web.Request) -> web.Response:
+    """PRO AI-чат по готовому раскладу (строго до 3 уточняющих вопросов на 1 расклад)."""
+    user = await _authenticate(request, allow_guest=False)
+    uid = user["id"]
+    is_pro, _, _ = _user_pro_status(uid)
+    if not (is_pro or user["is_owner"]):
+        return web.json_response(
+            {"status": "error", "code": "pro_required", "message": "Уточняющие вопросы по раскладу доступны только в PRO."},
+            status=403,
+        )
+
+    body = await request.json() if request.can_read_body else {}
+    try:
+        reading_id = int(body.get("readingId") or 0)
+    except (ValueError, TypeError):
+        reading_id = 0
+    question = str(body.get("question") or "").strip()[:240]
+    if not reading_id or not question:
+        return web.json_response(
+            {"status": "error", "message": "Укажите сохранённый расклад и текст уточняющего вопроса."},
+            status=400,
+        )
+
+    reading = database.get_reading_by_id(uid, reading_id)
+    if not reading:
+        return web.json_response({"status": "error", "message": "Расклад не найден."}, status=404)
+    if len(reading.get("followups") or []) >= config.PRO_FOLLOWUP_LIMIT:
+        return web.json_response(
+            {"status": "error", "code": "followup_limit", "message": "Лимит: максимум 3 уточняющих вопроса к одному раскладу."},
+            status=429,
+        )
+
+    answer = tarot_engine.answer_reading_followup(
+        cards=reading.get("cards") or [],
+        original_question=reading.get("question") or "",
+        followup_question=question,
+    )
+    ok, followups, err_code = database.append_reading_followup(
+        uid, reading_id, question, answer, max_followups=config.PRO_FOLLOWUP_LIMIT
+    )
+    if not ok:
+        status_code = 429 if err_code == "limit_reached" else 404
+        return web.json_response({"status": "error", "code": err_code, "message": "Лимит вопросов исчерпан."}, status=status_code)
+
+    database.log_user_event(uid, user["username"], user["first_name"], "reading_followup", f"rid={reading_id}")
+    return web.json_response({
+        "status": "ok",
+        "answer": answer,
+        "followups": followups,
+        "remaining": max(0, config.PRO_FOLLOWUP_LIMIT - len(followups)),
+    })
 
 
 async def handle_history_delete(request: web.Request) -> web.Response:
@@ -547,10 +731,13 @@ async def handle_history_delete(request: web.Request) -> web.Response:
 
 
 async def handle_compat_analyze(request: web.Request) -> web.Response:
-    """Глубокий анализ совместимости: знаки + даты/Арканы + 3 карты Таро + 4 блока разбора."""
+    """Глубокий анализ совместимости: знаки + даты/Арканы + 3 карты Таро + PRO-пейволл на блоки 2-4."""
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
     body = await request.json() if request.can_read_body else {}
+
+    is_pro, _, _ = _user_pro_status(uid)
+    has_full = is_pro or user["is_owner"]
 
     result = tarot_engine.analyze_compatibility(
         sign_a=int(body.get("signA", 0) or 0),
@@ -586,6 +773,14 @@ async def handle_compat_analyze(request: web.Request) -> web.Response:
             f"{pa['sign']['name']}+{pb['sign']['name']}={result['score']}%",
         )
 
+    result["compatLocked"] = not has_full
+    if not has_full:
+        result["blocksLocked"] = ["conflicts", "motives", "verdict"]
+        result["blocks"]["conflicts"]["body"] = "🔒 Зона конфликтов и точный прогноз рисков доступны с подпиской PRO."
+        result["blocks"]["motives"]["body"] = "🔒 Скрытые мотивы партнёра открываются в PRO-режиме."
+        result["blocks"]["verdict"]["body"] = "🔒 Итоговый вердикт и план действий закрыты под замком PRO."
+        result["blocks"]["verdict"]["action"] = ""
+
     return web.json_response({"status": "ok", **result})
 
 
@@ -607,23 +802,27 @@ async def handle_payments_plans(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
     is_pro, exp_str, pro_days = _user_pro_status(uid)
+    auto_promo = payments.get_user_discount_bonus(uid, config.STATS_DB_PATH)
     return web.json_response({
         "status": "ok",
         "plans": payments.PLANS,
         "isPro": is_pro,
         "proDays": pro_days,
         "proExpiresAt": exp_str,
+        "autoPromo": auto_promo,
         "paymentsEnabled": payments.PAYMENTS_ENABLED,
     })
 
 
 async def handle_payments_check_promo(request: web.Request) -> web.Response:
-    """Проверяет промокод для экрана оплаты."""
+    """Проверяет промокод для экрана оплаты (с учётом личного бонуса за рефералов)."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
     try:
         body = await request.json()
     except Exception:
         body = {}
-    code, discount_pct = payments.resolve_promo_discount(body.get("code"))
+    code, discount_pct = payments.resolve_promo_discount(body.get("code"), user_id=uid, db_path=config.STATS_DB_PATH)
     return web.json_response({
         "status": "ok",
         "valid": discount_pct > 0,
@@ -694,6 +893,7 @@ def create_api_app() -> web.Application:
     app.router.add_post("/api/daily", handle_daily)
     app.router.add_post("/api/draw/spread", handle_spread_draw)
     app.router.add_post("/api/spreads/draw", handle_spread_draw)
+    app.router.add_post("/api/reading/followup", handle_reading_followup)
     app.router.add_post("/api/draw/oracle", handle_oracle_ask)
     app.router.add_post("/api/oracle/ask", handle_oracle_ask)
     app.router.add_post("/api/wheel/spin", handle_wheel_spin)

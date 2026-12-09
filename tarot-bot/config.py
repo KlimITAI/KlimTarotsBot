@@ -49,7 +49,7 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=59"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=60"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 
 PROMO_VIDEO_PUBLIC_URL = os.environ.get(
@@ -83,9 +83,10 @@ SHARDS_PRO_DAYS = 2
 REFERRAL_PRO_DAYS = 2
 HISTORY_LIMIT = 25
 
-# Архив раскладов: бесплатно — последние N, PRO — расширенная история
-FREE_HISTORY_LIMIT = int(os.environ.get("FREE_HISTORY_LIMIT", "5"))
+# Архив раскладов: бесплатно — последние 3, PRO — расширенная история
+FREE_HISTORY_LIMIT = int(os.environ.get("FREE_HISTORY_LIMIT", "3"))
 PRO_HISTORY_LIMIT = int(os.environ.get("PRO_HISTORY_LIMIT", "100"))
+FREE_DAILY_SPREADS_LIMIT = int(os.environ.get("FREE_DAILY_SPREADS_LIMIT", "2"))
 
 # Безопасность: initData живёт не дольше суток; небезопасный вход по uid выключен.
 # ALLOW_INSECURE_UID=1 включайте ТОЛЬКО для локальной отладки.
@@ -96,8 +97,11 @@ ALLOW_INSECURE_UID = os.environ.get("ALLOW_INSECURE_UID", "0").strip().lower() i
 EVENTS_KEEP = int(os.environ.get("EVENTS_KEEP", "5000"))
 READINGS_KEEP_PER_USER = int(os.environ.get("READINGS_KEEP_PER_USER", "100"))
 
-# Реферальные бонусы: не более N начислений одному пригласившему
-REFERRAL_MAX_REWARDS = int(os.environ.get("REFERRAL_MAX_REWARDS", "30"))
+# Реферальные бонусы: первые 5 активированных друзей = max 10 дней PRO (Hard Cap), далее Колесо + скидка 25%
+REFERRAL_PRO_MAX_FRIENDS = int(os.environ.get("REFERRAL_PRO_MAX_FRIENDS", "5"))
+REFERRAL_PRO_MAX_DAYS = REFERRAL_PRO_MAX_FRIENDS * REFERRAL_PRO_DAYS
+REFERRAL_MAX_REWARDS = int(os.environ.get("REFERRAL_MAX_REWARDS", "50"))
+PRO_FOLLOWUP_LIMIT = int(os.environ.get("PRO_FOLLOWUP_LIMIT", "3"))
 
 
 def _parse_promos(raw: str) -> dict[str, int]:

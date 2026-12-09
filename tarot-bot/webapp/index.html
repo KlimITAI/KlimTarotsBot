@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=59" />
+  <link rel="stylesheet" href="./css/styles.css?v=60" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -252,6 +252,16 @@
 
         <!-- ── VIEW 1: MODERN HOME BENTO DASHBOARD ── -->
         <section id="view-home" class="subview">
+          <!-- Tripwire 24ч: сгорающее окно предложения после триала / подарочного PRO -->
+          <div id="tripwire-banner" class="tripwire-banner hidden">
+            <div class="tripwire-banner-left">
+              <div class="tripwire-badge">⏳ ОКНО ЗАКРЫВАЕТСЯ · <span id="tripwire-timer">23:59:59</span></div>
+              <div class="tripwire-title">Твой PRO-доступ истёк</div>
+              <div class="tripwire-sub">Забери 10 дней PRO за 99 ₽, пока не закрылось окно</div>
+            </div>
+            <button type="button" class="btn-tripwire-cta" id="btn-tripwire-claim">99 ₽ · PRO</button>
+          </div>
+
           <!-- Brand Atmospheric Banner (Animated Video replacing static image) -->
           <div class="modern-hero-banner" id="banner-daily-card">
             <video class="banner-bg-img" autoplay loop muted playsinline preload="auto" poster="./assets/cards-space-poster.jpg" aria-hidden="true">
@@ -490,6 +500,16 @@
             </div>
           </div>
 
+          <!-- Deck / Card Back Visual Style Switcher (Classic = Free, Dark / Neon = PRO) -->
+          <div class="deck-style-bar" id="deck-style-bar">
+            <span class="pro-tuner-lbl">Стиль колоды и рубашки:</span>
+            <div class="pro-tuner-chips" id="deck-style-chips">
+              <button type="button" class="pro-chip active" data-deck-style="classic">Классика</button>
+              <button type="button" class="pro-chip" data-deck-style="dark">🌑 Тёмное Таро <span class="chip-lock-tag" data-style-lock="dark">PRO</span></button>
+              <button type="button" class="pro-chip" data-deck-style="neon">⚡ Неон <span class="chip-lock-tag" data-style-lock="neon">PRO</span></button>
+            </div>
+          </div>
+
           <!-- Optional Question Input -->
           <div class="glass-input-wrap" id="draw-question-box">
             <input type="text" id="draw-question-input" class="glass-input" placeholder="Сформулируйте вопрос (необязательно)..." maxlength="140" />
@@ -546,6 +566,10 @@
                 <span class="pro-card-title">Теневой фундамент расклада</span>
               </div>
               <div class="pro-shadow-content" id="pro-shadow-content"></div>
+              <div class="pro-shadow-aspect hidden" id="pro-shadow-aspect-box">
+                <div class="pro-shadow-aspect-lbl">🕳️ Теневой аспект (где сливается энергия):</div>
+                <div id="pro-shadow-aspect-text"></div>
+              </div>
             </div>
 
             <!-- 3. Квинтэссенция (Числовой аркан сессии) -->
@@ -570,11 +594,34 @@
             </div>
           </div>
 
+          <!-- 💬 PRO AI-чат по раскладу: до 3 уточняющих вопросов -->
+          <div class="followup-box hidden" id="reading-followup-box">
+            <div class="followup-head">
+              <div>
+                <span class="pro-card-tag">💬 PRO ДИАЛОГ С КОЛОДОЙ</span>
+                <h4 class="followup-title">Задать уточняющий вопрос картам</h4>
+              </div>
+              <span class="followup-rem-pill" id="followup-rem-pill">Осталось: 3 / 3</span>
+            </div>
+            <div class="followup-msg-list" id="followup-msg-list"></div>
+            <div class="followup-form" id="followup-form">
+              <input type="text" id="followup-input" class="glass-input" placeholder="Например: почему вышла эта карта или что делать с этим человеком?" maxlength="200" />
+              <button type="button" class="btn-followup-send" id="btn-followup-send">Спросить ✦</button>
+            </div>
+            <div class="followup-locked-overlay hidden" id="followup-locked-overlay">
+              <span>🔒 Уточняющие вопросы по выпавшим арканам (до 3 на расклад) доступны в PRO</span>
+              <button type="button" class="btn-glass-secondary" id="btn-followup-unlock">Открыть PRO</button>
+            </div>
+          </div>
+
           <!-- Result Actions -->
           <div class="result-actions">
-            <button class="btn-fusion-primary" id="btn-share-reading">
-              <span class="btn-fusion-text" id="btn-share-label">Поделиться раскладом</span>
-            </button>
+            <div class="result-top-share-row">
+              <button class="btn-fusion-primary" id="btn-share-reading" style="flex:1;">
+                <span class="btn-fusion-text" id="btn-share-label">Поделиться раскладом</span>
+              </button>
+              <button type="button" class="btn-fav-reading" id="btn-fav-reading" title="В избранное" aria-label="Добавить в избранное">☆</button>
+            </div>
             <div class="result-secondary-row">
               <button class="btn-glass-secondary" id="btn-send-to-bot">Отправить в чат бота</button>
               <button class="btn-glass-secondary" data-nav="spreads">Другой расклад</button>
@@ -653,9 +700,10 @@
           </div>
           <div class="pill-tabs" id="history-filter-tabs">
             <button type="button" class="pill-tab active" data-hist-filter="all">Все</button>
+            <button type="button" class="pill-tab" data-hist-filter="fav">⭐ Избранное</button>
             <button type="button" class="pill-tab" data-hist-filter="hit">✅ Сбылось</button>
-            <button type="button" class="pill-tab" data-hist-filter="partial">⚡ Частично</button>
-            <button type="button" class="pill-tab" data-hist-filter="miss">❌ Мимо</button>
+            <button type="button" class="pill-tab" data-hist-filter="in_progress">⏳ В процессе</button>
+            <button type="button" class="pill-tab" data-hist-filter="miss">❌ Не сбылось</button>
           </div>
           <div class="history-list" id="history-list"></div>
           <div id="history-locked-banner" class="history-locked-banner hidden"></div>
@@ -901,36 +949,50 @@
         <section id="view-invite" class="subview">
           <div class="view-intro">
             <h2>💌 Приглашай друзей</h2>
-            <p>Дарите близким 3 дня PRO в подарок и получайте по +2 дня к своей подписке за каждого!</p>
+            <p>Друг получает <strong>24 часа PRO</strong> при входе, а вы — награду после его первого расклада!</p>
+          </div>
+
+          <!-- Прогресс-бар бесплатных слотов PRO (Hard Cap = 10 дней / 5 друзей) -->
+          <div class="invite-cap-card" id="invite-cap-card">
+            <div class="invite-cap-head">
+              <span class="invite-cap-label" id="invite-cap-label">Получено <strong>0 из 10</strong> бесплатных дней PRO</span>
+              <span class="invite-cap-friends" id="invite-cap-friends">0 / 5 друзей</span>
+            </div>
+            <div class="invite-cap-track">
+              <div class="invite-cap-fill" id="invite-cap-fill" style="width: 0%;"></div>
+            </div>
+            <div class="invite-cap-sub" id="invite-cap-sub">
+              Награда начисляется строго после того, как друг сделает первый расклад или откроет Карту дня. С 6-го друга — +1 Осколок, вращение Колеса и скидка 25% на 24ч!
+            </div>
           </div>
 
           <!-- Карточка личной статистики -->
           <div class="invite-stats-grid">
             <div class="invite-stat-card">
               <span class="invite-stat-num" id="stat-user-referrals">0</span>
-              <span class="invite-stat-lbl">Приглашено друзей</span>
+              <span class="invite-stat-lbl">Активировано друзей</span>
             </div>
             <div class="invite-stat-card">
               <span class="invite-stat-num" id="stat-user-bonus-days">+0</span>
-              <span class="invite-stat-lbl">Бонусных дней PRO</span>
+              <span class="invite-stat-lbl">Бесплатных дней PRO</span>
             </div>
             <div class="invite-stat-card">
               <span class="invite-stat-num" id="stat-user-pro-days">0 дн.</span>
-              <span class="invite-stat-lbl">Всего дней PRO</span>
+              <span class="invite-stat-lbl">Текущий баланс PRO</span>
             </div>
           </div>
 
           <!-- Реферальная ссылка и шаринг -->
           <div class="invite-link-card">
-            <div class="invite-link-title">Ваша ссылка амбассадора:</div>
+            <div class="invite-link-title">Ваша персональная ссылка приглашения:</div>
             <div class="invite-input-row">
               <input type="text" id="input-referral-link" class="invite-link-input" readonly value="https://t.me/MysticalTarotKlimBot?start=ref" />
               <button type="button" class="btn-copy-link" id="btn-copy-link" title="Скопировать">📋 Скопировать</button>
             </div>
             <button type="button" class="btn-share-telegram" id="btn-share-telegram">
-              <span>📤 Отправить другу в Telegram</span>
+              <span>📤 Отправить другу подарок (24ч PRO)</span>
             </button>
-            <p class="invite-link-hint">За каждого друга, который запустит бота, вам мгновенно начисляется +2 дня PRO. Количество не ограничено!</p>
+            <p class="invite-link-hint">Первые 5 друзей, открывших первый расклад: +2 дня PRO за каждого (до 10 дней). Начиная с 6-го друга: +1 Осколок, Колесо Фортуны и скидка 25% на 24 часа.</p>
           </div>
 
           <!-- Турнирный Лидерборд (Рейтинг амбассадоров) -->
@@ -1083,15 +1145,12 @@
             </div>
           </div>
 
-          <!-- Сетка персональной статистики (4 Bento-карточки) -->
-          <div class="section-head">
-            <h3>Статистика практики</h3>
-          </div>
-          <div class="profile-stats-grid">
+          <!-- Компактная 3-карточная сетка статистики (Всего, Серия, Статус PRO с точным временем) -->
+          <div class="profile-stats-grid profile-stats-grid-3">
             <div class="profile-stat-box">
               <span class="stat-box-icon">🔮</span>
               <span class="stat-box-val" id="profile-stat-readings">0</span>
-              <span class="stat-box-label">Раскладов</span>
+              <span class="stat-box-label">Всего раскладов</span>
             </div>
             <div class="profile-stat-box">
               <span class="stat-box-icon">🔥</span>
@@ -1099,23 +1158,24 @@
               <span class="stat-box-label">Серия дней</span>
             </div>
             <div class="profile-stat-box">
-              <span class="stat-box-icon">💎</span>
-              <span class="stat-box-val" id="profile-stat-shards">0 / 5</span>
-              <span class="stat-box-label">Осколков</span>
-            </div>
-            <div class="profile-stat-box">
               <span class="stat-box-icon">⚡</span>
-              <span class="stat-box-val" id="profile-stat-pro-days">0 дн.</span>
-              <span class="stat-box-label">Дней PRO</span>
+              <span class="stat-box-val" id="profile-stat-pro-days">Free</span>
+              <span class="stat-box-label" id="profile-stat-pro-exp">Статус PRO</span>
             </div>
           </div>
 
-          <!-- История гаданий в профиле -->
+          <!-- Личный архив в профиле: Последние / Избранные / Точность -->
           <div class="profile-history-section" id="profile-history-section">
             <div class="section-head row-between">
-              <h3>История гаданий</h3>
+              <h3 id="profile-history-heading">Архив и Избранное</h3>
               <button type="button" class="chip-danger-btn hidden" id="btn-profile-clear-history">Очистить</button>
             </div>
+            <div class="pill-tabs" id="profile-archive-tabs">
+              <button type="button" class="pill-tab active" data-profile-tab="recent">📜 Последние</button>
+              <button type="button" class="pill-tab" data-profile-tab="favorites">⭐ Избранные</button>
+              <button type="button" class="pill-tab" data-profile-tab="accuracy">📊 Точность</button>
+            </div>
+            <div id="profile-accuracy-panel" class="profile-accuracy-panel hidden"></div>
             <div class="history-list" id="profile-history-list"></div>
           </div>
 
@@ -1196,8 +1256,8 @@
       <div class="gift-content">
         <div class="gift-badge-pill">✨ ВАМ ПОДАРОК ✨</div>
         <div class="gift-hero-icon">🎁</div>
-        <h2 class="gift-title">3 дня бесплатного режима PRO!</h2>
-        <p class="gift-subtitle">Вам начислен полный доступ ко всем экспертным инструментам Таро</p>
+        <h2 class="gift-title" id="gift-modal-title">24 часа режима PRO бесплатно!</h2>
+        <p class="gift-subtitle" id="gift-modal-subtitle">Полный доступ ко всем закрытым инструментам Таро уже активирован на 1 день</p>
         
         <div class="gift-features-grid">
           <div class="gift-feat-item">
@@ -1364,6 +1424,6 @@
   <!-- Audio preload for zero-latency burst sound -->
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=59"></script>
+  <script type="module" src="./js/app.js?v=60"></script>
 </body>
 </html>

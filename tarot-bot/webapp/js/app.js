@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=59';
+import * as api from './api-client.js?v=60';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -448,7 +448,7 @@ class SoundEngine {
     } catch (_) {}
   }
 
-  // Subtle crystalline UI tap
+  // Soft warm glass chime for UI taps (non-piercing)
   playTap() {
     const scale = this._sfxScale();
     if (scale <= 0) return;
@@ -458,16 +458,17 @@ class SoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(680, now);
-    osc.frequency.exponentialRampToValueAtTime(980, now + 0.06);
-    gain.gain.setValueAtTime(0.055 * scale, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    osc.frequency.setValueAtTime(392, now);
+    osc.frequency.exponentialRampToValueAtTime(523.25, now + 0.065);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.042 * scale, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.09);
+    osc.stop(now + 0.1);
   }
 
-  // Soft velvet card-shuffle rustle (filtered noise bursts)
+  // Velvety low-pass tarot deck brush (soft shuffle rustle)
   playShuffle() {
     const scale = this._sfxScale();
     if (scale <= 0) return;
@@ -475,8 +476,8 @@ class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     for (let i = 0; i < 4; i++) {
-      const start = now + i * 0.075;
-      const len = Math.floor(ctx.sampleRate * 0.09);
+      const start = now + i * 0.085;
+      const len = Math.floor(ctx.sampleRate * 0.1);
       const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buffer.getChannelData(0);
       for (let j = 0; j < len; j++) {
@@ -486,20 +487,21 @@ class SoundEngine {
       src.buffer = buffer;
 
       const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1600 + i * 240, start);
-      filter.Q.value = 1.6;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(580 + i * 130, start);
+      filter.Q.value = 0.9;
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.09 * scale, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.09);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.048 * scale, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.1);
 
       src.connect(filter).connect(gain).connect(ctx.destination);
       src.start(start);
     }
   }
 
-  // Tactile card slide + delicate chime when picking from deck
+  // Gentle celesta chime + soft linen swipe when selecting a card
   playCardPick(index = 0) {
     const scale = this._sfxScale();
     if (scale <= 0) return;
@@ -507,8 +509,7 @@ class SoundEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Soft paper swish
-    const len = Math.floor(ctx.sampleRate * 0.07);
+    const len = Math.floor(ctx.sampleRate * 0.06);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
@@ -516,30 +517,37 @@ class SoundEngine {
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'highpass';
-    bp.frequency.value = 1800;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1150;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.06 * scale, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    noise.connect(bp).connect(ng).connect(ctx.destination);
+    ng.gain.setValueAtTime(0.025 * scale, now);
+    ng.gain.exponentialRampToValueAtTime(0.0005, now + 0.06);
+    noise.connect(lp).connect(ng).connect(ctx.destination);
     noise.start(now);
 
-    // Ascending pentatonic sparkle note
-    const scaleNotes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const scaleNotes = [293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
     const freq = scaleNotes[index % scaleNotes.length];
     const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
+    osc.type = 'sine';
+    sub.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
-    gain.gain.setValueAtTime(0.08 * scale, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
-    osc.connect(gain).connect(ctx.destination);
+    sub.frequency.setValueAtTime(freq * 0.5, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055 * scale, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    osc.connect(gain);
+    sub.connect(gain);
+    gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.34);
+    sub.start(now);
+    osc.stop(now + 0.44);
+    sub.stop(now + 0.44);
   }
 
-  // Celestial harmonic chord when a card flips face-up
+  // Deep resonant Tarot chord on card flip
   playCardFlip(isMajor = false, isReversed = false) {
     const scale = this._sfxScale();
     if (scale <= 0) return;
@@ -548,23 +556,51 @@ class SoundEngine {
     const now = ctx.currentTime;
 
     const notes = isReversed
-      ? [329.63, 392.0, 466.16] // Mysterious diminished/minor tint
+      ? [196.0, 233.08, 293.66]
       : isMajor
-      ? [392.0, 493.88, 587.33, 783.99] // Majestic Major Arcana chord
-      : [440.0, 554.37, 659.25]; // Warm celestial triad
+      ? [196.0, 293.66, 392.0, 493.88]
+      : [220.0, 277.18, 329.63];
 
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = idx === 0 ? 'sine' : 'triangle';
-      const t = now + idx * 0.045;
+      osc.type = 'sine';
+      const t = now + idx * 0.055;
       osc.frequency.setValueAtTime(freq, t);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime((isMajor ? 0.075 : 0.055) * scale, t + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      gain.gain.linearRampToValueAtTime((isMajor ? 0.052 : 0.04) * scale, t + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
       osc.connect(gain).connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.9);
+      osc.stop(t + 1.0);
+    });
+  }
+
+  // Warm, deep synthesis chord sweep when final reading completes
+  playSynthesisReveal() {
+    const scale = this._sfxScale();
+    if (scale <= 0) return;
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const chord = [130.81, 196.0, 261.63, 329.63, 392.0];
+
+    chord.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = i < 2 ? 'sine' : 'triangle';
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(650, now);
+      lp.frequency.exponentialRampToValueAtTime(1600, now + 0.6);
+      const t = now + i * 0.07;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.042 * scale, t + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+      osc.connect(lp).connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.55);
     });
   }
 
@@ -577,22 +613,23 @@ class SoundEngine {
     const now = ctx.currentTime;
     const chord =
       weight > 0
-        ? [523.25, 659.25, 783.99, 1046.5]
+        ? [261.63, 329.63, 392.0, 523.25]
         : weight < 0
-        ? [293.66, 349.23, 440.0]
-        : [392.0, 493.88, 659.25];
+        ? [174.61, 207.65, 261.63]
+        : [220.0, 277.18, 329.63];
 
     chord.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      const t = now + i * 0.06;
+      const t = now + i * 0.065;
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.07 * scale, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.048 * scale, t + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
       osc.connect(gain).connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 1.25);
+      osc.stop(t + 1.3);
     });
   }
 }
@@ -1180,6 +1217,10 @@ function loadHistory() {
         reversed: Boolean(c.reversed),
       })),
       synthesis: item.synthesis || null,
+      extras: item.extras || null,
+      paywallLocked: Boolean(item.paywallLocked),
+      isFavorite: Boolean(item.isFavorite),
+      followups: Array.isArray(item.followups) ? item.followups : [],
       outcome: item.outcome || '',
       note: item.note || '',
       source: item.source || 'webapp',
@@ -1199,6 +1240,8 @@ function saveReadingToHistory(reading) {
     time: reading.time || new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
     outcome: reading.outcome || '',
     note: reading.note || '',
+    isFavorite: Boolean(reading.isFavorite),
+    followups: Array.isArray(reading.followups) ? reading.followups : [],
     ...reading,
   };
   const list = (() => {
@@ -1408,8 +1451,120 @@ const state = {
   isProMode: false,
   proDeckMode: localStorage.getItem('klim_tarot_pro_deck') || 'all', // 'all' | 'major' | 'minor'
   proReversals: parseFloat(localStorage.getItem('klim_tarot_pro_rev') || '0.5'), // 0.5 | 0.25 | 0
+  deckStyle: localStorage.getItem('klim_tarot_deck_style') || 'classic', // 'classic' | 'dark' | 'neon'
+  profileArchiveTab: 'recent', // 'recent' | 'favorites' | 'accuracy'
+  dailySpreads: { used: 0, limit: 2, remaining: 2 },
+  referralStats: null,
+  tripwire: { active: false, untilMs: 0 },
+  autoPromo: null,
+  practiceStats: null,
+  tripwireTimerId: null,
 };
 state.isProMode = hasProAccess() && (localStorage.getItem('klim_tarot_pro_mode') !== 'false');
+
+function applyDeckStyle(style = 'classic', notifyIfLocked = false) {
+  let target = ['classic', 'dark', 'neon'].includes(style) ? style : 'classic';
+  const proUnlocked = hasProAccess();
+  if (target !== 'classic' && !proUnlocked) {
+    if (notifyIfLocked) {
+      haptic('warning');
+      sound.playTap();
+      showToast('⚡ Стили «Тёмное Таро» и «Неон» открываются в PRO');
+      navigateTo('plans');
+    }
+    target = 'classic';
+  }
+  state.deckStyle = target;
+  localStorage.setItem('klim_tarot_deck_style', target);
+  document.body.classList.toggle('deck-style-dark', target === 'dark');
+  document.body.classList.toggle('deck-style-neon', target === 'neon');
+  document.querySelectorAll('#deck-style-chips .pro-chip').forEach((btn) => {
+    const st = btn.dataset.deckStyle || 'classic';
+    btn.classList.toggle('active', st === target);
+    const lockTag = btn.querySelector('.chip-lock-tag');
+    if (lockTag) lockTag.classList.toggle('hidden', proUnlocked);
+  });
+}
+
+function formatCountdownHMS(msLeft) {
+  const secTotal = Math.max(0, Math.floor(msLeft / 1000));
+  const h = String(Math.floor(secTotal / 3600)).padStart(2, '0');
+  const m = String(Math.floor((secTotal % 3600) / 60)).padStart(2, '0');
+  const s = String(secTotal % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function renderTripwireBanner() {
+  const banner = document.getElementById('tripwire-banner');
+  const timerEl = document.getElementById('tripwire-timer');
+  if (!banner) return;
+  const tw = state.tripwire;
+  const isActive = !hasProAccess() && Boolean(tw?.active) && Number(tw?.untilMs || 0) > Date.now();
+  banner.classList.toggle('hidden', !isActive);
+  if (state.tripwireTimerId) {
+    clearInterval(state.tripwireTimerId);
+    state.tripwireTimerId = null;
+  }
+  if (!isActive || !timerEl) return;
+  const tick = () => {
+    const rem = Number(state.tripwire?.untilMs || 0) - Date.now();
+    if (rem <= 0 || hasProAccess()) {
+      banner.classList.add('hidden');
+      if (state.tripwireTimerId) {
+        clearInterval(state.tripwireTimerId);
+        state.tripwireTimerId = null;
+      }
+      return;
+    }
+    timerEl.textContent = formatCountdownHMS(rem);
+  };
+  tick();
+  state.tripwireTimerId = setInterval(tick, 1000);
+}
+
+function showDailyLimitPaywallModal(limitInfo = null) {
+  const modal = document.getElementById('card-modal');
+  const body = document.getElementById('modal-body');
+  if (!modal || !body) {
+    navigateTo('plans');
+    return;
+  }
+  const used = Number(limitInfo?.used ?? state.dailySpreads?.used ?? 2);
+  const limit = Number(limitInfo?.limit ?? state.dailySpreads?.limit ?? 2);
+  haptic('warning');
+  sound.playTap();
+  body.innerHTML = `
+    <div style="text-align:center;padding:8px 4px 4px;">
+      <div style="font-size:40px;margin-bottom:8px;">⚡</div>
+      <h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:26px;">Дневной лимит Free (${used}/${limit})</h2>
+      <p style="font-size:13.5px;color:var(--text-dim);line-height:1.5;margin:0 0 14px;">
+        Бесплатно доступно до ${limit} полноценных раскладов в день (Карта дня и Оракул «Да/Нет» остаются без ограничений).
+      </p>
+      <div class="daily-limit-perks">
+        <div>✦ Безлимитные расклады каждый день</div>
+        <div>✦ Открытие 3+ карт, Итога и Трезвого разбора</div>
+        <div>✦ AI-чат до 3 уточнений и Анализ Тени</div>
+        <div>✦ Полная совместимость и стили колоды</div>
+      </div>
+      <button type="button" class="btn-primary btn-glow" id="btn-limit-trial-pay" style="width:100%;margin:14px 0 8px;">
+        ⚡ Открыть Пробный PRO · 99 ₽ (10 дн.)
+      </button>
+      <button type="button" class="btn-glass-secondary" id="btn-limit-all-plans" style="width:100%;">
+        Посмотреть все тарифы PRO
+      </button>
+    </div>
+  `;
+  modal.classList.remove('hidden');
+  document.getElementById('btn-limit-trial-pay')?.addEventListener('click', () => {
+    modal.classList.add('hidden');
+    if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
+    else navigateTo('plans');
+  });
+  document.getElementById('btn-limit-all-plans')?.addEventListener('click', () => {
+    modal.classList.add('hidden');
+    navigateTo('plans');
+  });
+}
 
 function getRemainingProDays() {
   const uid = getTelegramUserId();
@@ -1800,6 +1955,11 @@ function startDrawSession(spread, { friendName = null, customQuestion = '' } = {
     return;
   }
 
+  if (!hasProAccess() && state.dailySpreads && state.dailySpreads.remaining <= 0) {
+    showDailyLimitPaywallModal(state.dailySpreads);
+    return;
+  }
+
   sound.playShuffle();
   haptic('medium');
 
@@ -1823,6 +1983,7 @@ function startDrawSession(spread, { friendName = null, customQuestion = '' } = {
 
   const tuner = document.getElementById('pro-draw-tuner');
   if (tuner) tuner.classList.toggle('hidden', !state.isProMode);
+  applyDeckStyle(state.deckStyle, false);
   if (state.isProMode) {
     document.querySelectorAll('#pro-deck-chips .pro-chip').forEach(b => {
       b.classList.toggle('active', b.dataset.deck === state.proDeckMode);
@@ -1914,7 +2075,8 @@ function renderDrawState() {
       cardBtn.style.setProperty('--fan-rot', `${rot}deg`);
       cardBtn.style.setProperty('--fan-y', `${liftY}px`);
       cardBtn.innerHTML = `<div class="pickable-card-inner">${TAROT_BACK_SVG}</div>`;
-      cardBtn.addEventListener('click', () => pickDeckCard(idx, cardBtn));
+      cardBtn.addEventListener('pointerenter', () => haptic('selection'));
+      cardBtn.addEventListener('click', () => { haptic('selection'); pickDeckCard(idx, cardBtn); });
       deckEl.appendChild(cardBtn);
     });
   }
@@ -2133,9 +2295,15 @@ async function finalizeReading() {
         synthesis: apiRes.synthesis || null,
         extras: apiRes.extras || null,
         extrasLocked: apiRes.extrasLocked || null,
+        paywallLocked: Boolean(apiRes.paywallLocked),
+        isFavorite: Boolean(apiRes.isFavorite),
+        followups: Array.isArray(apiRes.followups) ? apiRes.followups : [],
         friendName: apiRes.friendName || s.friendName || null,
         question: apiRes.question || question,
       };
+      if (apiRes.dailySpreads) {
+        state.dailySpreads = apiRes.dailySpreads;
+      }
       if (apiRes.cooldownsMs) {
         Object.entries(apiRes.cooldownsMs).forEach(([k, ms]) => {
           state.cooldownUntil[k] = Date.now() + Number(ms || 0);
@@ -2143,6 +2311,16 @@ async function finalizeReading() {
       }
     }
   } catch (err) {
+    if (err?.status === 429 && err?.data?.status === 'daily_limit') {
+      state.finalizeBusy = false;
+      state.dailySpreads = {
+        used: Number(err.data.used ?? 2),
+        limit: Number(err.data.limit ?? 2),
+        remaining: 0,
+      };
+      showDailyLimitPaywallModal(state.dailySpreads);
+      return;
+    }
     if (err?.status === 429 && err?.data?.status === 'cooldown') {
       state.finalizeBusy = false;
       const remMs = Number(err.data.remainingMs || 60000);
@@ -2175,8 +2353,13 @@ async function finalizeReading() {
     question: reading.question,
     cards: reading.drawn.map((d) => ({ id: d.card.id, reversed: d.reversed })),
     synthesis: reading.synthesis || null,
+    extras: reading.extras || null,
+    paywallLocked: Boolean(reading.paywallLocked),
+    isFavorite: Boolean(reading.isFavorite),
+    followups: reading.followups || [],
   });
 
+  if (typeof syncWithServer === 'function') syncWithServer();
   renderReadingResult(reading);
   navigateTo('result');
 }
@@ -2207,11 +2390,15 @@ function renderReadingResult(reading) {
   if (reading.drawn.length === 1) grid.classList.add('single-card');
   else if (reading.drawn.length === 2 || reading.drawn.length === 4) grid.classList.add('two-cols');
 
+  const proActive = hasProAccess();
+  const fullSpreadPaywall = !proActive && !reading.isDaily && (Boolean(reading.paywallLocked) || reading.drawn.length >= 3);
+
   grid.innerHTML = '';
   reading.drawn.forEach(({ card, reversed }, idx) => {
     const pos = reading.positions[idx] || `Карта ${idx + 1}`;
+    const isCardBlurred = fullSpreadPaywall && idx >= 2;
     const cardEl = document.createElement('div');
-    cardEl.className = 'tarot-flip-card';
+    cardEl.className = `tarot-flip-card${isCardBlurred ? ' is-paywall-blurred' : ''}`;
     cardEl.innerHTML = `
       <div class="tarot-flip-inner">
         <div class="tarot-face tarot-face-back">${TAROT_BACK_SVG}</div>
@@ -2227,21 +2414,37 @@ function renderReadingResult(reading) {
               <div class="card-face-name">${escapeHtml(card.name)}</div>
             </div>
           </div>
+          ${isCardBlurred ? '<div class="card-paywall-lock">🔒 PRO</div>' : ''}
         </div>
       </div>
     `;
     attach3DTilt(cardEl, 11);
-    cardEl.addEventListener('click', () => openCardModal(card, reversed));
+    cardEl.addEventListener('click', () => {
+      if (isCardBlurred) {
+        haptic('warning');
+        sound.playTap();
+        showToast('⚡ Откройте 3+ карту и полный разбор в PRO');
+        navigateTo('plans');
+        return;
+      }
+      openCardModal(card, reversed);
+    });
     grid.appendChild(cardEl);
 
-    // Staggered 3D flip with celestial sound & sparkles
+    // Staggered 3D flip with celestial sound, haptics & sparkles
     setTimeout(() => {
       cardEl.classList.add('flipped');
       if (idx === 0) spawnSparkles(cardEl, 10);
       if (idx < 4) {
         sound.playCardFlip(MAJOR_IDS.has(card.id), reversed);
+        haptic('medium');
       }
-      if (idx === 0) haptic('success');
+      if (idx === reading.drawn.length - 1) {
+        setTimeout(() => {
+          sound.playSynthesisReveal();
+          haptic('success');
+        }, 160);
+      }
     }, 240 + idx * 240);
   });
 
@@ -2272,7 +2475,7 @@ function renderReadingResult(reading) {
     : buildSynthesis(reading.spreadName, reading.positions, reading.drawn, reading.question || '');
   const synEl = document.getElementById('synthesis-card');
   synEl.classList.toggle('tone-warning', syn.tone === 'warning');
-  synEl.innerHTML = `
+  const synInnerHtml = `
     <div class="synthesis-top-row">
       <div class="synthesis-badge">${syn.tone === 'warning' ? '⚠️ ТРЕЗВЫЙ РАЗБОР' : '✦ ГЛАВНЫЙ СИНТЕЗ'}</div>
       <div class="synthesis-spread-pill">${escapeHtml(reading.spreadName)}</div>
@@ -2296,6 +2499,27 @@ function renderReadingResult(reading) {
     </div>
     ${syn.blindSpot ? `<div class="synthesis-blindspot"><strong>🔍 Слепая зона и самообман:</strong> ${escapeHtml(syn.blindSpot)}</div>` : ''}
   `;
+  if (fullSpreadPaywall) {
+    synEl.innerHTML = `
+      <div class="paywall-blur-wrap">
+        <div class="paywall-blur-content">${synInnerHtml}</div>
+        <div class="paywall-overlay-cta">
+          <div class="paywall-overlay-title">🔒 Итог, совет и трезвый разбор доступны с PRO</div>
+          <button type="button" class="btn-fusion-primary btn-unlock-paywall" id="btn-unlock-synthesis-pro">
+            Разблокировать итог и трезвый разбор с PRO
+          </button>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-unlock-synthesis-pro')?.addEventListener('click', () => {
+      sound.playTap();
+      haptic('medium');
+      if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
+      else navigateTo('plans');
+    });
+  } else {
+    synEl.innerHTML = synInnerHtml;
+  }
 
   // PRO Preview or Full PRO Matrix (учитываем реальные бонусы сервера + локальный остаток)
   const oldTeaser = document.getElementById('pro-teaser-banner');
@@ -2365,9 +2589,10 @@ function renderReadingResult(reading) {
     const meaning = reversed ? card.reversed : card.upright;
     const firstKw = meaning.split(',')[0].trim();
     const lead = getPositionLead(pos);
+    const isInterpLocked = fullSpreadPaywall && idx >= 2;
 
     const item = document.createElement('article');
-    item.className = `interp-card collapsible ${idx === 0 ? 'is-open' : ''}`;
+    item.className = `interp-card collapsible ${idx === 0 ? 'is-open' : ''}${isInterpLocked ? ' is-paywall-blurred' : ''}`;
     item.innerHTML = `
       <div class="interp-head" role="button" tabindex="0" aria-expanded="${idx === 0 ? 'true' : 'false'}">
         <div class="interp-head-left">
@@ -2379,18 +2604,18 @@ function renderReadingResult(reading) {
           </div>
         </div>
         <div class="interp-head-right">
-          <span class="card-orient-pill ${reversed ? 'rev' : ''}">${reversed ? '🔄 Перевёрнутая' : '⬆️ Прямая'}</span>
+          <span class="card-orient-pill ${reversed ? 'rev' : ''}">${isInterpLocked ? '🔒 PRO' : reversed ? '🔄 Перевёрнутая' : '⬆️ Прямая'}</span>
           <svg class="interp-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
       </div>
 
-      <div class="interp-preview-line">
+      <div class="interp-preview-line${isInterpLocked ? ' paywall-blur-content' : ''}">
         <span class="preview-lead">${escapeHtml(lead)}:</span> <strong>${escapeHtml(firstKw)}</strong> — ${escapeHtml(meaning.split('.')[0])}.
       </div>
 
-      <div class="interp-expanded-body">
+      <div class="interp-expanded-body${isInterpLocked ? ' paywall-blur-content' : ''}">
         <div class="interp-expanded-inner">
           <p class="interp-story">📖 <strong>Архетип и сюжет:</strong> ${escapeHtml(card.story)}</p>
           ${
@@ -2406,6 +2631,12 @@ function renderReadingResult(reading) {
     const head = item.querySelector('.interp-head');
     head.addEventListener('click', () => {
       sound.playTap();
+      if (isInterpLocked) {
+        haptic('warning');
+        showToast('⚡ Полное значение 3+ карты открывается в PRO');
+        navigateTo('plans');
+        return;
+      }
       haptic('light');
       item.classList.toggle('is-open');
     });
@@ -2413,9 +2644,131 @@ function renderReadingResult(reading) {
     list.appendChild(item);
   });
 
+  // Favorite reading toggle button (#btn-fav-reading)
+  const favBtn = document.getElementById('btn-fav-reading');
+  if (favBtn) {
+    const syncFavBtn = () => {
+      favBtn.textContent = reading.isFavorite ? '★' : '☆';
+      favBtn.classList.toggle('is-fav', Boolean(reading.isFavorite));
+      favBtn.setAttribute('aria-pressed', reading.isFavorite ? 'true' : 'false');
+    };
+    syncFavBtn();
+    favBtn.onclick = async () => {
+      reading.isFavorite = !reading.isFavorite;
+      syncFavBtn();
+      sound.playTap();
+      haptic(reading.isFavorite ? 'success' : 'light');
+      const sItem = Array.isArray(state.serverHistory)
+        ? state.serverHistory.find((r) => String(r.id) === String(reading.id))
+        : null;
+      if (sItem) sItem.isFavorite = reading.isFavorite;
+      try {
+        const raw = JSON.parse(localStorage.getItem('klim_tarot_history') || '[]');
+        const loc = raw.find((r) => String(r.id) === String(reading.id));
+        if (loc) {
+          loc.isFavorite = reading.isFavorite;
+          localStorage.setItem('klim_tarot_history', JSON.stringify(raw));
+        }
+      } catch (_) {}
+      try {
+        await api.apiUpdateHistoryNote(reading.id, reading.outcome || '', reading.note || '', reading.isFavorite);
+      } catch (_) {}
+      if (typeof renderHistory === 'function') renderHistory();
+      showToast(reading.isFavorite ? '⭐ Сохранено в Избранное' : 'Убрано из Избранного');
+    };
+  }
+
+  // AI Follow-up Chat under reading (#reading-followup-box)
+  renderFollowupChat(reading);
+
   document.getElementById('btn-share-label').textContent = reading.friendName
-    ? `Переслать расклад для ${reading.friendName}`
+    ? `Переслать тизер для ${reading.friendName}`
     : 'Поделиться раскладом';
+}
+
+function renderFollowupChat(reading) {
+  const box = document.getElementById('reading-followup-box');
+  if (!box) return;
+  if (!reading || reading.isDaily || !reading.drawn?.length) {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+
+  const proActive = hasProAccess();
+  const limit = 3;
+  const followups = Array.isArray(reading.followups) ? reading.followups : [];
+  const remaining = Math.max(0, limit - followups.length);
+
+  const remPill = document.getElementById('followup-rem-pill');
+  const msgList = document.getElementById('followup-msg-list');
+  const form = document.getElementById('followup-form');
+  const input = document.getElementById('followup-input');
+  const sendBtn = document.getElementById('btn-followup-send');
+  const lockOverlay = document.getElementById('followup-locked-overlay');
+  const unlockBtn = document.getElementById('btn-followup-unlock');
+
+  if (remPill) remPill.textContent = proActive ? `Осталось: ${remaining} / ${limit}` : 'PRO · 3 вопроса';
+  if (lockOverlay) lockOverlay.classList.toggle('hidden', proActive);
+  if (form) form.classList.toggle('hidden', !proActive || remaining <= 0);
+
+  if (unlockBtn) {
+    unlockBtn.onclick = () => {
+      sound.playTap();
+      haptic('medium');
+      if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
+      else navigateTo('plans');
+    };
+  }
+
+  if (msgList) {
+    msgList.innerHTML = followups.map((it) => `
+      <div class="followup-msg-pair">
+        <div class="followup-q">❓ ${escapeHtml(it.question || '')}</div>
+        <div class="followup-a">🔮 ${escapeHtml(it.answer || '')}</div>
+      </div>
+    `).join('') + (proActive && remaining === 0 ? '<div class="followup-done-note">Лимит 3 уточняющих вопроса для этого расклада использован.</div>' : '');
+  }
+
+  if (proActive && sendBtn && input) {
+    const submitFollowup = async () => {
+      const q = (input.value || '').trim();
+      if (!q || sendBtn.disabled) return;
+      sound.playTap();
+      haptic('selection');
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Думаю…';
+      try {
+        const res = await api.apiAskReadingFollowup({ readingId: reading.id, question: q });
+        if (res && res.answer) {
+          reading.followups = Array.isArray(res.followups)
+            ? res.followups
+            : [...followups, { question: q, answer: res.answer }];
+          input.value = '';
+          const sItem = Array.isArray(state.serverHistory)
+            ? state.serverHistory.find((r) => String(r.id) === String(reading.id))
+            : null;
+          if (sItem) sItem.followups = reading.followups;
+          sound.playCardPick(0);
+          haptic('success');
+          renderFollowupChat(reading);
+        }
+      } catch (err) {
+        haptic('error');
+        showToast(err?.message || 'Не удалось получить уточнение');
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Спросить ✦';
+      }
+    };
+    sendBtn.onclick = submitFollowup;
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitFollowup();
+      }
+    };
+  }
 }
 
 function updateProModeUI() {
@@ -2445,6 +2798,8 @@ function updateProModeUI() {
     proResult.classList.toggle('hidden', !state.isProMode);
     if (state.isProMode) renderProResultMatrix(state.lastReading);
   }
+  applyDeckStyle(state.deckStyle, false);
+  renderTripwireBanner();
 }
 
 function updateProDaysUI() {
@@ -2495,12 +2850,19 @@ function updateProDaysUI() {
     }
   }
 
-  // Profile Stats Grid - PRO Days box
+  // Profile Stats Grid - PRO Days & exact expiration label
   const statPro = document.getElementById('profile-stat-pro-days');
+  const statProExp = document.getElementById('profile-stat-pro-exp');
   if (statPro) {
-    if (days === Infinity) statPro.textContent = '👑 Бессрочно';
+    if (days === Infinity) statPro.textContent = '👑 VIP';
     else if (days > 0) statPro.textContent = `${days} дн.`;
-    else statPro.textContent = '0 дн.';
+    else statPro.textContent = 'Free';
+  }
+  if (statProExp) {
+    if (days === Infinity) statProExp.textContent = 'Бессрочно';
+    else if (days > 0 && state.proExpiresLabel) statProExp.textContent = `до ${state.proExpiresLabel}`;
+    else if (days > 0) statProExp.textContent = 'Активный PRO';
+    else statProExp.textContent = 'Статус PRO';
   }
 
   // Invite view stats
@@ -2600,6 +2962,24 @@ function renderProResultMatrix(reading, perms = null) {
         <div style="font-size:11px;color:#facc15;margin-top:2px;">Мастер видит здесь скрытый мотив, который остаётся «за кадром» сознания кверента.</div>
       </div>
     `;
+  }
+
+  // 2.5 Глубокий Теневой аспект (PRO: где человек сливает энергию или обманывает себя)
+  const shadowAspectBox = document.getElementById('pro-shadow-aspect-box');
+  const shadowAspectText = document.getElementById('pro-shadow-aspect-text');
+  if (shadowAspectBox && shadowAspectText) {
+    const revCards = reading.drawn.filter((d) => d.reversed);
+    const serverShadowAspect = reading.extras?.shadowAspect;
+    const fallbackShadowAspect = revCards.length > 0
+      ? `Слив энергии и самообман идут через перевёрнутый аркан «${revCards[0].card.name}»: человек избегает прямого решения и надеется, что ситуация разрешится сама (${revCards[0].card.reversed.split('.')[0]}).`
+      : `Скрытый утечка ресурса через фоновую карту «${shadowCard.name}»: чрезмерные ожидания от внешнего контроля тормозят ваш собственный шаг (${shadowCard.advice}).`;
+    const aspectText = serverShadowAspect || fallbackShadowAspect;
+    if (allowShadow && aspectText) {
+      shadowAspectBox.classList.remove('hidden');
+      shadowAspectText.textContent = aspectText;
+    } else {
+      shadowAspectBox.classList.add('hidden');
+    }
   }
 
   // 3. Квинтэссенция (Quintessence)
@@ -2710,10 +3090,24 @@ function renderProResultMatrix(reading, perms = null) {
 }
 
 function formatReadingAsPlainText(reading) {
-  const syn = buildSynthesis(reading.spreadName, reading.positions, reading.drawn);
+  const syn = reading.synthesis || buildSynthesis(reading.spreadName, reading.positions, reading.drawn);
+  const uid = getTelegramUserId();
+  const refParam = uid ? `?start=ref_${uid}` : '';
+  const botLink = `https://t.me/MysticalTarotKlimBot${refParam}`;
   const lines = [];
   if (reading.friendName) {
-    lines.push(`🎁 Расклад Таро для ${reading.friendName}`);
+    const first = reading.drawn?.[0];
+    lines.push(`🎁 Персональный расклад Таро для ${reading.friendName}`);
+    lines.push(`✨ ${reading.spreadName}`);
+    if (reading.question) lines.push(`❓ Ситуация: ${reading.question}`);
+    if (first?.card) {
+      lines.push('');
+      lines.push(`1. ${reading.positions?.[0] || 'Ключевая карта'}: ${first.card.emoji || '🃏'} ${first.card.name} (${first.reversed ? 'перевёрнутая' : 'прямая'})`);
+    }
+    lines.push('');
+    lines.push('🔒 Истинные мотивы, оставшиеся карты и прямой совет скрыты в Mini App.');
+    lines.push(`👉 Открыть полный разбор и совет карт: ${botLink}`);
+    return lines.join('\n');
   }
   lines.push(`✨ ${reading.spreadName}`);
   if (reading.question) lines.push(`❓ Вопрос: ${reading.question}`);
@@ -2723,7 +3117,11 @@ function formatReadingAsPlainText(reading) {
     lines.push(`${idx + 1}. ${pos}: ${card.emoji} ${card.name} (${reversed ? 'перевёрнутая' : 'прямая'})`);
   });
   lines.push('');
-  lines.push(`🔮 Итог: ${syn.keyAdvice}`);
+  if (syn?.keyAdvice && !reading.paywallLocked) {
+    lines.push(`🔮 Итог: ${syn.keyAdvice}`);
+  } else if (reading.paywallLocked) {
+    lines.push(`🔒 Полный итог и трезвый разбор открываются в PRO: ${botLink}`);
+  }
   return lines.join('\n');
 }
 
@@ -3113,10 +3511,69 @@ async function saveOutcomeMark(entry, outcome, note = null) {
   }
 
   try {
-    await api.apiUpdateHistoryNote(entry.id, outcome, nextNote);
+    await api.apiUpdateHistoryNote(entry.id, outcome, nextNote, Boolean(entry.isFavorite));
   } catch (_) {}
 
   renderHistory();
+}
+
+async function toggleEntryFavorite(entry) {
+  sound.playTap();
+  const nextFav = !Boolean(entry.isFavorite);
+  entry.isFavorite = nextFav;
+  haptic(nextFav ? 'success' : 'light');
+
+  try {
+    const raw = JSON.parse(localStorage.getItem('klim_tarot_history') || '[]');
+    const found = raw.find((r) => String(r.id) === String(entry.id));
+    if (found) {
+      found.isFavorite = nextFav;
+      localStorage.setItem('klim_tarot_history', JSON.stringify(raw));
+    }
+  } catch (_) {}
+
+  if (Array.isArray(state.serverHistory)) {
+    const sItem = state.serverHistory.find((r) => String(r.id) === String(entry.id));
+    if (sItem) sItem.isFavorite = nextFav;
+  }
+
+  try {
+    await api.apiUpdateHistoryNote(entry.id, entry.outcome || '', entry.note || '', nextFav);
+  } catch (_) {}
+
+  showToast(nextFav ? '⭐ Добавлено в Избранное' : 'Убрано из Избранного');
+  renderHistory();
+}
+
+function renderProfileAccuracyPanel(panel, fullList) {
+  if (!panel) return;
+  const hitCount = fullList.filter((r) => r.outcome === 'hit').length;
+  const progCount = fullList.filter((r) => r.outcome === 'in_progress' || r.outcome === 'partial').length;
+  const missCount = fullList.filter((r) => r.outcome === 'miss').length;
+  const favCount = fullList.filter((r) => r.isFavorite).length;
+  const ps = state.practiceStats;
+  const total = Math.max(fullList.length, Number(ps?.total || 0));
+  const resolved = hitCount + missCount;
+  const accPct = resolved > 0 ? Math.round((hitCount / resolved) * 100) : (ps?.accuracyPct ?? null);
+
+  panel.innerHTML = `
+    <div class="accuracy-summary-card">
+      <div class="accuracy-kpi-row">
+        <div class="accuracy-kpi-val">${accPct !== null ? `${accPct}%` : '—'}</div>
+        <div class="accuracy-kpi-text">
+          <strong>Точность ваших прогнозов</strong>
+          <span>${resolved > 0 ? `Сбылось ${hitCount} из ${resolved} завершённых раскладов` : 'Отмечайте статусы раскладов в истории, чтобы видеть статистику'}</span>
+        </div>
+      </div>
+      <div class="accuracy-breakdown-grid">
+        <div class="acc-pill hit"><span>✅ Сбылось</span><strong>${Math.max(hitCount, Number(ps?.hit || 0))}</strong></div>
+        <div class="acc-pill prog"><span>⏳ В процессе</span><strong>${Math.max(progCount, Number(ps?.in_progress || 0))}</strong></div>
+        <div class="acc-pill miss"><span>❌ Не сбылось</span><strong>${Math.max(missCount, Number(ps?.miss || 0))}</strong></div>
+        <div class="acc-pill fav"><span>⭐ Избранное</span><strong>${Math.max(favCount, Number(ps?.favorites || 0))}</strong></div>
+      </div>
+      <div class="accuracy-total-foot">Всего сохранено в дневнике: <strong>${total}</strong></div>
+    </div>
+  `;
 }
 
 function renderHistory() {
@@ -3124,6 +3581,10 @@ function renderHistory() {
   const filter = state.historyFilter || 'all';
   const filtered = filter === 'all'
     ? fullList
+    : filter === 'fav'
+    ? fullList.filter((it) => Boolean(it.isFavorite))
+    : filter === 'in_progress'
+    ? fullList.filter((it) => it.outcome === 'in_progress' || it.outcome === 'partial')
     : fullList.filter((it) => it.outcome === filter);
 
   document.querySelectorAll('#history-filter-tabs [data-hist-filter]').forEach((t) => {
@@ -3136,7 +3597,7 @@ function renderHistory() {
     if (locked > 0) {
       lockedBanner.classList.remove('hidden');
       lockedBanner.innerHTML = `
-        <p>🔒 В бесплатном доступе видны <strong>последние 5 раскладов</strong>. В архиве скрыто ещё <strong>${locked}</strong> записей дневника.</p>
+        <p>🔒 В бесплатном доступе видны <strong>последние 3 расклада</strong>. В архиве скрыто ещё <strong>${locked}</strong> записей дневника.</p>
         <button type="button" class="btn-glass-secondary" id="btn-unlock-history-pro">⚡ Открыть весь архив в PRO</button>
       `;
       document.getElementById('btn-unlock-history-pro')?.addEventListener('click', () => {
@@ -3149,6 +3610,13 @@ function renderHistory() {
     }
   }
 
+  const profileTab = state.profileArchiveTab || 'recent';
+  document.querySelectorAll('#profile-archive-tabs [data-profile-tab]').forEach((t) => {
+    t.classList.toggle('active', t.dataset.profileTab === profileTab);
+  });
+
+  const accPanel = document.getElementById('profile-accuracy-panel');
+
   const containers = [
     { container: document.getElementById('history-list'), clearBtn: document.getElementById('btn-clear-history'), isMain: true },
     { container: document.getElementById('profile-history-list'), clearBtn: document.getElementById('btn-profile-clear-history'), isMain: false },
@@ -3156,12 +3624,32 @@ function renderHistory() {
 
   containers.forEach(({ container, clearBtn, isMain }) => {
     if (!container) return;
+    if (!isMain) {
+      if (profileTab === 'accuracy') {
+        container.classList.add('hidden');
+        if (accPanel) {
+          accPanel.classList.remove('hidden');
+          renderProfileAccuracyPanel(accPanel, fullList);
+        }
+        return;
+      }
+      container.classList.remove('hidden');
+      accPanel?.classList.add('hidden');
+    }
+
     if (clearBtn) clearBtn.classList.toggle('hidden', fullList.length === 0);
 
-    const viewList = isMain ? filtered : fullList.slice(0, 5);
+    const viewList = isMain
+      ? filtered
+      : profileTab === 'favorites'
+      ? fullList.filter((it) => Boolean(it.isFavorite))
+      : fullList.slice(0, hasProAccess() ? 8 : 3);
+
     if (viewList.length === 0) {
-      container.innerHTML = fullList.length > 0
-        ? `<div class="empty-state">Нет раскладов с выбранным статусом проверки.</div>`
+      container.innerHTML = (!isMain && profileTab === 'favorites')
+        ? `<div class="empty-state">У вас пока нет избранных раскладов.<br/>Нажмите ☆ на любом раскладе, чтобы сохранить его сюда.</div>`
+        : fullList.length > 0
+        ? `<div class="empty-state">Нет раскладов с выбранным фильтром.</div>`
         : `<div class="empty-state">Вы ещё не делали раскладов.<br/>Откройте свой первый аркан ✨</div>`;
       return;
     }
@@ -3176,12 +3664,16 @@ function renderHistory() {
         })
         .filter(Boolean);
 
+      const isInProg = entry.outcome === 'in_progress' || entry.outcome === 'partial';
       const cardWrap = document.createElement('div');
       cardWrap.className = 'history-item';
       cardWrap.innerHTML = `
         <div class="history-top">
           <span class="history-title">${entry.friendName ? `🎁 Для ${escapeHtml(entry.friendName)}: ` : ''}${escapeHtml(entry.spreadName)}</span>
-          <span class="history-time">${escapeHtml(entry.time)}</span>
+          <div class="history-top-right">
+            <button type="button" class="history-fav-btn ${entry.isFavorite ? 'is-fav' : ''}" title="В избранное" aria-label="Добавить в избранное">${entry.isFavorite ? '★' : '☆'}</button>
+            <span class="history-time">${escapeHtml(entry.time)}</span>
+          </div>
         </div>
         ${entry.question ? `<div style="font-size:12px;color:var(--text-muted);font-style:italic;">«${escapeHtml(entry.question)}»</div>` : ''}
         <div class="history-cards">${escapeHtml(cardNames.slice(0, 4).join(' · '))}${cardNames.length > 4 ? ` +${cardNames.length - 4}` : ''}</div>
@@ -3189,15 +3681,20 @@ function renderHistory() {
         ${isMain ? `
           <div class="diary-outcome-row">
             <button type="button" class="outcome-pill ${entry.outcome === 'hit' ? 'active' : ''}" data-outcome="hit">✅ Сбылось</button>
-            <button type="button" class="outcome-pill ${entry.outcome === 'partial' ? 'active' : ''}" data-outcome="partial">⚡ Частично</button>
-            <button type="button" class="outcome-pill ${entry.outcome === 'miss' ? 'active' : ''}" data-outcome="miss">❌ Мимо</button>
+            <button type="button" class="outcome-pill ${isInProg ? 'active' : ''}" data-outcome="in_progress">⏳ В процессе</button>
+            <button type="button" class="outcome-pill ${entry.outcome === 'miss' ? 'active' : ''}" data-outcome="miss">❌ Не сбылось</button>
             <button type="button" class="outcome-pill" data-outcome="note">📝 Заметка</button>
           </div>
         ` : ''}
       `;
 
+      cardWrap.querySelector('.history-fav-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleEntryFavorite(entry);
+      });
+
       cardWrap.addEventListener('click', (e) => {
-        if (e.target.closest('.diary-outcome-row')) return;
+        if (e.target.closest('.diary-outcome-row, .history-fav-btn')) return;
         const spread = SPREADS.find((s) => s.key === entry.spreadKey);
         const drawn = (entry.cards || [])
           .map((it) => {
@@ -3216,6 +3713,10 @@ function renderHistory() {
           positions: spread ? spread.positions : drawn.map((_, i) => `Карта ${i + 1}`),
           drawn,
           synthesis: entry.synthesis || null,
+          extras: entry.extras || null,
+          paywallLocked: Boolean(entry.paywallLocked),
+          isFavorite: Boolean(entry.isFavorite),
+          followups: Array.isArray(entry.followups) ? entry.followups : [],
           friendName: entry.friendName || null,
           question: entry.question || '',
         });
@@ -3233,7 +3734,10 @@ function renderHistory() {
                 saveOutcomeMark(entry, entry.outcome || '', typed.trim());
               }
             } else {
-              const nextOut = entry.outcome === act ? '' : act;
+              const curIsSame = act === 'in_progress'
+                ? (entry.outcome === 'in_progress' || entry.outcome === 'partial')
+                : entry.outcome === act;
+              const nextOut = curIsSame ? '' : act;
               saveOutcomeMark(entry, nextOut);
             }
           });
@@ -3405,6 +3909,32 @@ function bindEvents() {
     });
   });
 
+  // Выбор стиля рубашки / колоды
+  document.querySelectorAll('#deck-style-chips .pro-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playTap();
+      applyDeckStyle(btn.dataset.deckStyle || 'classic', true);
+    });
+  });
+
+  // Tripwire 24ч кнопка оформления
+  document.getElementById('btn-tripwire-claim')?.addEventListener('click', () => {
+    sound.playTap();
+    haptic('medium');
+    if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
+    else navigateTo('plans');
+  });
+
+  // Вкладки архива в Профиле (Последние / Избранные / Точность)
+  document.querySelectorAll('#profile-archive-tabs [data-profile-tab]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      sound.playTap();
+      haptic('selection');
+      state.profileArchiveTab = tab.dataset.profileTab || 'recent';
+      updateProfileUI();
+    });
+  });
+
   // Home daily banner
   document.getElementById('banner-daily-card').addEventListener('click', openDailyCardReading);
 
@@ -3434,6 +3964,7 @@ function bindEvents() {
   document.querySelectorAll('#history-filter-tabs [data-hist-filter]').forEach((tab) => {
     tab.addEventListener('click', () => {
       sound.playTap();
+      haptic('selection');
       state.historyFilter = tab.dataset.histFilter || 'all';
       renderHistory();
     });
@@ -4255,6 +4786,34 @@ async function runCompatibilityCheck() {
   const elA = ELEMENT_LABELS[signA.el];
   const elB = ELEMENT_LABELS[signB.el];
   const blocks = res.blocks;
+  const compatLocked = !hasProAccess() || Boolean(res.compatLocked);
+
+  const lockedBlocksHtml = `
+    <div class="compat-block-item is-risk">
+      <div class="compat-block-head">
+        <span class="compat-block-title">${escapeHtml(blocks.conflicts.title)}</span>
+        <span class="compat-block-tag">${escapeHtml(blocks.conflicts.cardName || '')}</span>
+      </div>
+      <div class="compat-block-body">${escapeHtml(blocks.conflicts.body)}</div>
+    </div>
+
+    <div class="compat-block-item">
+      <div class="compat-block-head">
+        <span class="compat-block-title">${escapeHtml(blocks.motives.title)}</span>
+        <span class="compat-block-tag">${escapeHtml(blocks.motives.cardName || '')}</span>
+      </div>
+      <div class="compat-block-body">${escapeHtml(blocks.motives.body)}</div>
+    </div>
+
+    <div class="compat-block-item is-verdict">
+      <div class="compat-block-head">
+        <span class="compat-block-title">${escapeHtml(blocks.verdict.title)}</span>
+        <span class="compat-block-tag">${escapeHtml(blocks.verdict.badge)}</span>
+      </div>
+      <div class="compat-block-body">${escapeHtml(blocks.verdict.body)}</div>
+      ${blocks.verdict.action ? `<div style="margin-top:8px;font-size:12.5px;color:var(--gold-soft);">🎯 Что делать: ${escapeHtml(blocks.verdict.action)}</div>` : ''}
+    </div>
+  `;
 
   cardEl.innerHTML = `
     <div class="compat-hero-row">
@@ -4281,13 +4840,16 @@ async function runCompatibilityCheck() {
     </div>
 
     <div class="compat-cards-stage" id="compat-cards-stage">
-      ${cardsList.map((item, idx) => `
-        <div class="compat-tarot-mini ${item.reversed ? 'reversed' : ''}" data-compat-card-idx="${idx}">
-          <img src="${escapeHtml(item.card?.img || '')}" alt="${escapeHtml(item.card?.name || '')}" />
-          <div class="compat-tarot-pos">${escapeHtml(item.position)}</div>
-          <div class="compat-tarot-name">${escapeHtml(item.card?.name || '')}${item.reversed ? ' 🔄' : ''}</div>
-        </div>
-      `).join('')}
+      ${cardsList.map((item, idx) => {
+        const cardBlurred = compatLocked && idx >= 1;
+        return `
+          <div class="compat-tarot-mini ${item.reversed ? 'reversed' : ''} ${cardBlurred ? 'is-paywall-blurred' : ''}" data-compat-card-idx="${idx}">
+            <img src="${escapeHtml(item.card?.img || '')}" alt="${escapeHtml(item.card?.name || '')}" />
+            <div class="compat-tarot-pos">${escapeHtml(item.position)}</div>
+            <div class="compat-tarot-name">${cardBlurred ? '🔒 PRO' : `${escapeHtml(item.card?.name || '')}${item.reversed ? ' 🔄' : ''}`}</div>
+          </div>
+        `;
+      }).join('')}
     </div>
 
     <div class="compat-block-list">
@@ -4299,30 +4861,17 @@ async function runCompatibilityCheck() {
         <div class="compat-block-body">${escapeHtml(blocks.attraction.body)}</div>
       </div>
 
-      <div class="compat-block-item is-risk">
-        <div class="compat-block-head">
-          <span class="compat-block-title">${escapeHtml(blocks.conflicts.title)}</span>
-          <span class="compat-block-tag">${escapeHtml(blocks.conflicts.cardName || '')}</span>
+      ${compatLocked ? `
+        <div class="paywall-blur-wrap">
+          <div class="paywall-blur-content">${lockedBlocksHtml}</div>
+          <div class="paywall-overlay-cta">
+            <div class="paywall-overlay-title">🔒 Зоны конфликтов, мотивы и вердикт скрыты в Free</div>
+            <button type="button" class="btn-fusion-primary btn-unlock-paywall" id="btn-unlock-compat-pro">
+              Открыть полный разбор в PRO
+            </button>
+          </div>
         </div>
-        <div class="compat-block-body">${escapeHtml(blocks.conflicts.body)}</div>
-      </div>
-
-      <div class="compat-block-item">
-        <div class="compat-block-head">
-          <span class="compat-block-title">${escapeHtml(blocks.motives.title)}</span>
-          <span class="compat-block-tag">${escapeHtml(blocks.motives.cardName || '')}</span>
-        </div>
-        <div class="compat-block-body">${escapeHtml(blocks.motives.body)}</div>
-      </div>
-
-      <div class="compat-block-item is-verdict">
-        <div class="compat-block-head">
-          <span class="compat-block-title">${escapeHtml(blocks.verdict.title)}</span>
-          <span class="compat-block-tag">${escapeHtml(blocks.verdict.badge)}</span>
-        </div>
-        <div class="compat-block-body">${escapeHtml(blocks.verdict.body)}</div>
-        ${blocks.verdict.action ? `<div style="margin-top:8px;font-size:12.5px;color:var(--gold-soft);">🎯 Что делать: ${escapeHtml(blocks.verdict.action)}</div>` : ''}
-      </div>
+      ` : lockedBlocksHtml}
     </div>
 
     <div class="compat-actions" style="margin-top:14px;">
@@ -4330,6 +4879,15 @@ async function runCompatibilityCheck() {
       <button class="btn-glass-secondary" id="btn-compat-love-spread">Глубокий расклад 💞</button>
     </div>
   `;
+
+  if (compatLocked) {
+    document.getElementById('btn-unlock-compat-pro')?.addEventListener('click', () => {
+      sound.playTap();
+      haptic('medium');
+      if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
+      else navigateTo('plans');
+    });
+  }
 
   spawnSparkles(cardEl, 10);
   requestAnimationFrame(() => {
@@ -4339,7 +4897,15 @@ async function runCompatibilityCheck() {
 
   cardEl.querySelectorAll('[data-compat-card-idx]').forEach((el) => {
     el.addEventListener('click', () => {
-      const it = cardsList[Number(el.dataset.compatCardIdx)];
+      const idx = Number(el.dataset.compatCardIdx);
+      if (compatLocked && idx >= 1) {
+        haptic('warning');
+        sound.playTap();
+        showToast('⚡ Полные арканы совместимости доступны в PRO');
+        navigateTo('plans');
+        return;
+      }
+      const it = cardsList[idx];
       if (it?.card) openCardModal(it.card, Boolean(it.reversed));
     });
   });
@@ -4440,10 +5006,23 @@ function checkAndShowWelcomeGift() {
 
   const alreadyShown = localStorage.getItem('klim_tarot_gift_claimed') === 'true';
   const params = new URLSearchParams(window.location.search);
-  const isTrialLaunch = params.get('trial') === '1';
+  const isTrialLaunch = params.get('trial') === '1' || params.get('refgift') === '1';
+  const isRefGift = params.get('refgift') === '1';
 
   if (alreadyShown || !isTrialLaunch) {
     return;
+  }
+
+  const titleEl = document.getElementById('gift-modal-title');
+  const subEl = document.getElementById('gift-modal-subtitle');
+  if (titleEl && subEl) {
+    if (isRefGift) {
+      titleEl.textContent = 'Тебе подарок от друга — 24 часа режима PRO бесплатно';
+      subEl.textContent = 'Переход по приглашению открыл 24 часа полного режима PRO: все карты, трезвый разбор, Тень и AI-чат без ограничений.';
+    } else {
+      titleEl.textContent = '24 часа режима PRO бесплатно!';
+      subEl.textContent = 'Полный доступ ко всем закрытым инструментам Таро уже активирован на 1 день.';
+    }
   }
 
   setTimeout(() => {
@@ -4471,7 +5050,7 @@ function checkAndShowWelcomeGift() {
     closeGift();
     sound.playShuffle();
     haptic('success');
-    showToast('🎉 3 дня PRO активированы! Приятных раскладов!');
+    showToast('🎉 24 часа режима PRO активированы! Приятных раскладов!');
   });
 
   inviteBtn?.addEventListener('click', () => {
@@ -4480,7 +5059,7 @@ function checkAndShowWelcomeGift() {
     const uid = getTelegramUserId() || '';
     const refParam = uid ? `start=ref_${uid}` : 'start=ref';
     const refLink = `https://t.me/MysticalTarotKlimBot?${refParam}`;
-    const shareText = '✨ Дарю тебе 3 дня бесплатного PRO-доступа в KLIM TAROT! 78 карт, Карта дня и расклады тут 👇';
+    const shareText = '✨ Дарю тебе 24 часа бесплатного PRO-доступа в KLIM TAROT! 78 карт, Карта дня и расклады тут 👇';
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent(shareText)}`;
     if (tg?.openTelegramLink) {
       tg.openTelegramLink(shareUrl);
@@ -5124,7 +5703,7 @@ function initInviteAndLeaderboard() {
   shareBtn?.addEventListener('click', () => {
     sound.playTap();
     haptic('medium');
-    const shareText = '✨ Дарю тебе 3 дня бесплатного PRO-доступа в KLIM TAROT! 78 карт, Карта дня и расклады тут 👇';
+    const shareText = '✨ Дарю тебе 24 часа бесплатного PRO-доступа в KLIM TAROT! 78 карт, Карта дня и расклады тут 👇';
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent(shareText)}`;
     if (tg?.openTelegramLink) {
       tg.openTelegramLink(shareUrl);
@@ -5133,7 +5712,39 @@ function initInviteAndLeaderboard() {
     }
   });
 
+  renderInviteCapProgress();
   renderLeaderboard();
+}
+
+function renderInviteCapProgress() {
+  const rs = state.referralStats || {};
+  const maxFriends = Number(rs.proFriendsMax || 5);
+  const maxDays = Number(rs.freeDaysMax || 10);
+  const friendsUsed = Math.min(maxFriends, Number(rs.proFriendsUsed ?? state.referralCount ?? 0));
+  const freeDays = Math.min(maxDays, Number(rs.freeDaysEarned ?? state.referralBonusDays ?? 0));
+  const pendingCnt = Number(rs.pendingCount || 0);
+  const pct = maxDays > 0 ? Math.min(100, Math.round((freeDays / maxDays) * 100)) : 0;
+
+  const labelEl = document.getElementById('invite-cap-label');
+  const friendsEl = document.getElementById('invite-cap-friends');
+  const fillEl = document.getElementById('invite-cap-fill');
+  const subEl = document.getElementById('invite-cap-sub');
+
+  if (labelEl) {
+    labelEl.innerHTML = `Получено <strong>${freeDays} из ${maxDays}</strong> бесплатных дней PRO`;
+  }
+  if (friendsEl) {
+    friendsEl.textContent = `${friendsUsed} / ${maxFriends} друзей`;
+  }
+  if (fillEl) {
+    fillEl.style.width = `${pct}%`;
+  }
+  if (subEl) {
+    const pendingNote = pendingCnt > 0 ? ` · Ожидают 1-го расклада: ${pendingCnt}` : '';
+    subEl.textContent = friendsUsed >= maxFriends
+      ? `Лимит 10 дней PRO заполнен! С 6-го друга даём +1 Осколок, вращение Колеса и скидку -25%.${pendingNote}`
+      : `Бонус начисляется после 1-го расклада или Карты дня друга. Осталось слотов: ${maxFriends - friendsUsed}.${pendingNote}`;
+  }
 }
 
 function renderLeaderboard() {
@@ -5469,22 +6080,20 @@ function updateProfileUI() {
 
   // 3. Stats Grid
   const statReadings = document.getElementById('profile-stat-readings');
-  if (statReadings) statReadings.textContent = String(readingsCount);
+  if (statReadings) {
+    const totalVal = Math.max(readingsCount, Number(state.practiceStats?.total || 0));
+    statReadings.textContent = String(totalVal);
+  }
 
   const statStreak = document.getElementById('profile-stat-streak');
   if (statStreak) statStreak.textContent = `${streak} дн.`;
 
-  const statPro = document.getElementById('profile-stat-pro-days');
-  if (statPro) {
-    if (isOwner || proDays === Infinity) statPro.textContent = '👑 Бессрочно';
-    else if (proDays > 0) statPro.textContent = `${proDays} дн.`;
-    else statPro.textContent = '0 дн.';
-  }
-
-  // 4. Update VIP widget on top card
+  // 4. Update VIP widget & exact PRO status expiration
   if (typeof updateProDaysUI === 'function') updateProDaysUI();
+  renderInviteCapProgress();
+  renderTripwireBanner();
 
-  // 5. Render history in profile
+  // 5. Render history & tabs in profile
   if (typeof renderHistory === 'function') renderHistory();
 }
 
@@ -5525,6 +6134,7 @@ async function syncWithServer() {
       state.isOwner = Boolean(data.user.isOwner);
       state.serverProAccess = Boolean(data.user.isPro);
       state.proDays = Number(data.user.proDays || 0);
+      state.proExpiresLabel = data.user.proExpires ? String(data.user.proExpires) : '';
       if (state.serverProAccess) {
         localStorage.setItem('klim_tarot_pro_granted', 'true');
         localStorage.setItem('klim_tarot_pro_days', String(state.proDays));
@@ -5557,6 +6167,36 @@ async function syncWithServer() {
         localStorage.setItem('klim_tarot_ref_count', String(state.referralCount));
         localStorage.setItem('klim_tarot_ref_bonus', String(state.referralBonusDays));
       }
+      if (data.user.referralStats && typeof data.user.referralStats === 'object') {
+        state.referralStats = data.user.referralStats;
+      }
+      if (data.user.dailySpreads && typeof data.user.dailySpreads === 'object') {
+        state.dailySpreads = data.user.dailySpreads;
+      }
+      if (data.user.tripwire && typeof data.user.tripwire === 'object') {
+        state.tripwire = data.user.tripwire;
+      }
+      if (data.user.autoPromo && data.user.autoPromo.active) {
+        state.autoPromo = data.user.autoPromo;
+        if (!paymentUIState.promoCode) {
+          paymentUIState.promoCode = data.user.autoPromo.code || 'REFERRAL25';
+          paymentUIState.discountPct = Number(data.user.autoPromo.discountPercent || 25);
+          const pIn = document.getElementById('plans-promo-input');
+          const pSt = document.getElementById('plans-promo-status');
+          if (pIn) pIn.value = paymentUIState.promoCode;
+          if (pSt) {
+            pSt.textContent = `✓ Автоскидка ${paymentUIState.promoCode} (-${paymentUIState.discountPct}%)`;
+            pSt.classList.remove('hidden', 'is-error');
+          }
+          if (typeof updatePlanCardsPrices === 'function') updatePlanCardsPrices();
+          if (typeof updateCheckoutSheetUI === 'function') updateCheckoutSheetUI();
+        }
+      } else {
+        state.autoPromo = null;
+      }
+      if (data.user.practiceStats && typeof data.user.practiceStats === 'object') {
+        state.practiceStats = data.user.practiceStats;
+      }
 
       if (typeof data.user.shards === 'number') {
         localStorage.setItem('klim_tarot_shards', String(data.user.shards));
@@ -5580,6 +6220,9 @@ async function syncWithServer() {
       state.serverLeaderboard = data.leaderboard;
       if (typeof renderLeaderboard === 'function') renderLeaderboard();
     }
+    applyDeckStyle(state.deckStyle, false);
+    renderInviteCapProgress();
+    renderTripwireBanner();
     updateProDaysUI();
     updateProfileUI();
     updateHistoryCounter();

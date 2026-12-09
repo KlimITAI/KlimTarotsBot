@@ -172,24 +172,60 @@ def init_payments_db(db_path: Path | None = None) -> None:
             """
             CREATE TABLE IF NOT EXISTS trial_claims (
                 user_id INTEGER PRIMARY KEY,
-                claimed_at TEXT NOT NULL
+                claimed_at TEXT NOT NULL,
+                trial_source TEXT DEFAULT 'start',
+                trial_expires_at TEXT DEFAULT '',
+                tripwire_until TEXT DEFAULT ''
             )
             """
         )
+        tcols = {r["name"] for r in conn.execute("PRAGMA table_info(trial_claims)").fetchall()}
+        for col, ddl in (
+            ("trial_source", "ALTER TABLE trial_claims ADD COLUMN trial_source TEXT DEFAULT 'start'"),
+            ("trial_expires_at", "ALTER TABLE trial_claims ADD COLUMN trial_expires_at TEXT DEFAULT ''"),
+            ("tripwire_until", "ALTER TABLE trial_claims ADD COLUMN tripwire_until TEXT DEFAULT ''"),
+        ):
+            if col not in tcols:
+                try:
+                    conn.execute(ddl)
+                except Exception:
+                    pass
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS referrals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 referrer_id INTEGER NOT NULL,
                 referred_user_id INTEGER UNIQUE NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'activated',
+                activated_at TEXT DEFAULT '',
+                reward_type TEXT DEFAULT 'pro_days'
             )
             """
         )
+        rcols = {r["name"] for r in conn.execute("PRAGMA table_info(referrals)").fetchall()}
+        for col, ddl in (
+            ("status", "ALTER TABLE referrals ADD COLUMN status TEXT NOT NULL DEFAULT 'activated'"),
+            ("activated_at", "ALTER TABLE referrals ADD COLUMN activated_at TEXT DEFAULT ''"),
+            ("reward_type", "ALTER TABLE referrals ADD COLUMN reward_type TEXT DEFAULT 'pro_days'"),
+        ):
+            if col not in rcols:
+                try:
+                    conn.execute(ddl)
+                except Exception:
+                    pass
 
 
-def _extend_subscription_in_conn(conn, user_id: int, plan_id: str, days: int, now: datetime | None = None) -> datetime:
-    """Продлевает подписку внутри уже открытой транзакции."""
+def _extend_subscription_in_conn(
+    conn,
+    user_id: int,
+    plan_id: str,
+    days: int = 0,
+    now: datetime | None = None,
+    hours: int = 0,
+) -> datetime:
+    """Продлевает подписку внутри уже открытой транзакции (поддерживает days и hours)."""
     now_dt = now or datetime.now(MSK_TZ)
     row = conn.execute(
         "SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)
@@ -204,7 +240,7 @@ def _extend_subscription_in_conn(conn, user_id: int, plan_id: str, days: int, no
                 base = existing_exp
         except ValueError:
             pass
-    new_exp = base + timedelta(days=days)
+    new_exp = base + timedelta(days=days, hours=hours)
     conn.execute(
         """
         INSERT INTO subscriptions (user_id, plan_id, expires_at, updated_at)
@@ -219,15 +255,21 @@ def _extend_subscription_in_conn(conn, user_id: int, plan_id: str, days: int, no
     return new_exp
 
 
-def grant_subscription(user_id: int, plan_id: str, days: int, db_path: Path | None = None) -> datetime:
-    """Атомарно активирует или продлевает подписку пользователю на указанное число дней."""
+def grant_subscription(user_id: int, plan_id: str, days: int, db_path: Path | None = None, hours: int = 0) -> datetime:
+    """Атомарно активирует или продлевает подписку пользователю на указанное число дней/часов."""
     with _conn(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        return _extend_subscription_in_conn(conn, user_id, plan_id, days)
+        return _extend_subscription_in_conn(conn, user_id, plan_id, days=days, hours=hours)
 
 
-def claim_trial_if_eligible(user_id: int, days: int = 3, db_path: Path | None = None) -> tuple[bool, datetime | None]:
-    """Выдаёт 3 дня бесплатного пробного периода PRO новым пользователям (атомарно, строго 1 раз)."""
+def claim_trial_if_eligible(
+    user_id: int,
+    days: int = 1,
+    hours: int = 0,
+    source: str = "start",
+    db_path: Path | None = None,
+) -> tuple[bool, datetime | None]:
+    """Выдаёт бесплатный триал PRO новым пользователям (атомарно, строго 1 раз) и фиксирует окно трипваера."""
     if not user_id or user_id <= 0:
         return (False, None)
     now = datetime.now(MSK_TZ)
@@ -236,12 +278,154 @@ def claim_trial_if_eligible(user_id: int, days: int = 3, db_path: Path | None = 
         row = conn.execute("SELECT claimed_at FROM trial_claims WHERE user_id = ?", (user_id,)).fetchone()
         if row:
             return (False, None)
+        plan_tag = "referral_24h" if source == "referral_24h" else f"trial_{days}d"
+        exp = _extend_subscription_in_conn(conn, user_id, plan_tag, days=days, hours=hours, now=now)
+        tripwire_until = exp + timedelta(hours=24)
         conn.execute(
-            "INSERT INTO trial_claims (user_id, claimed_at) VALUES (?, ?)",
-            (user_id, now.isoformat()),
+            """
+            INSERT INTO trial_claims (user_id, claimed_at, trial_source, trial_expires_at, tripwire_until)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (user_id, now.isoformat(), source, exp.isoformat(), tripwire_until.isoformat()),
         )
-        exp = _extend_subscription_in_conn(conn, user_id, "trial_3d", days, now)
     return (True, exp)
+
+
+def record_pending_referral(
+    referrer_id: int,
+    referred_user_id: int,
+    db_path: Path | None = None,
+) -> bool:
+    """
+    Регистрирует реферальный переход в статусе 'pending' (защита от абуза кликами):
+    бонус пригласившему НЕ выдаётся до первого расклада или Карты дня приглашённого.
+    """
+    if not referrer_id or not referred_user_id or referrer_id == referred_user_id:
+        return False
+    now = datetime.now(MSK_TZ)
+    with _conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        already = conn.execute(
+            "SELECT id FROM referrals WHERE referred_user_id = ?", (referred_user_id,)
+        ).fetchone()
+        if already:
+            return False
+        # Нельзя записать пригласившим самого человека, который уже ранее был приглашён текущим
+        conn.execute(
+            """
+            INSERT INTO referrals (referrer_id, referred_user_id, created_at, status, activated_at, reward_type)
+            VALUES (?, ?, ?, 'pending', '', 'pending')
+            """,
+            (referrer_id, referred_user_id, now.isoformat()),
+        )
+    return True
+
+
+def activate_pending_referral(
+    referred_user_id: int,
+    bonus_days: int = config.REFERRAL_PRO_DAYS,
+    db_path: Path | None = None,
+) -> dict | None:
+    """
+    Квалифицирует реферала (pending -> activated) после его первого расклада / Карты дня.
+    Первые 5 активированных друзей (Hard Cap = 10 дней PRO) дают +2 дня PRO.
+    Начиная с 6-го активированного друга: +1 Осколок, сброс кулдауна Колеса и скидка 25% на 24 часа.
+    """
+    if not referred_user_id:
+        return None
+    now = datetime.now(MSK_TZ)
+    with _conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT id, referrer_id, COALESCE(status, 'activated') AS status FROM referrals WHERE referred_user_id = ?",
+            (referred_user_id,),
+        ).fetchone()
+        if not row or row["status"] != "pending":
+            return None
+
+        referrer_id = int(row["referrer_id"])
+        conn.execute("INSERT OR IGNORE INTO users (user_id) VALUES (?)", (referrer_id,))
+        pro_cnt_row = conn.execute(
+            """
+            SELECT COUNT(*) FROM referrals
+            WHERE referrer_id = ? AND COALESCE(status, 'activated') = 'activated' AND COALESCE(reward_type, 'pro_days') = 'pro_days'
+            """,
+            (referrer_id,),
+        ).fetchone()
+        pro_friends_done = int(pro_cnt_row[0]) if pro_cnt_row else 0
+
+        total_act_row = conn.execute(
+            """
+            SELECT COUNT(*) FROM referrals
+            WHERE referrer_id = ? AND COALESCE(status, 'activated') = 'activated'
+            """,
+            (referrer_id,),
+        ).fetchone()
+        total_activated = (int(total_act_row[0]) if total_act_row else 0) + 1
+
+        if pro_friends_done < config.REFERRAL_PRO_MAX_FRIENDS:
+            exp = _extend_subscription_in_conn(conn, referrer_id, "referral_bonus", days=bonus_days, now=now)
+            # Сдвигаем окно трипваера, если пользователь получил подарочные дни
+            conn.execute(
+                """
+                UPDATE trial_claims
+                SET tripwire_until = ?
+                WHERE user_id = ?
+                """,
+                ((exp + timedelta(hours=24)).isoformat(), referrer_id),
+            )
+            conn.execute(
+                "UPDATE referrals SET status = 'activated', activated_at = ?, reward_type = 'pro_days' WHERE id = ?",
+                (now.isoformat(), row["id"]),
+            )
+            conn.execute(
+                "UPDATE users SET referrals_count = COALESCE(referrals_count, 0) + 1 WHERE user_id = ?",
+                (referrer_id,),
+            )
+            return {
+                "referrer_id": referrer_id,
+                "referred_user_id": referred_user_id,
+                "reward_type": "pro_days",
+                "days": bonus_days,
+                "expires_at": exp,
+                "pro_friends_used": pro_friends_done + 1,
+                "activated_friends": total_activated,
+            }
+
+        # 6+ активированный друг: Hard Cap бесплатного PRO исчерпан -> Колесо + Осколок + скидка 25% на 24ч
+        conn.execute(
+            "UPDATE referrals SET status = 'activated', activated_at = ?, reward_type = 'wheel_discount' WHERE id = ?",
+            (now.isoformat(), row["id"]),
+        )
+        conn.execute(
+            """
+            UPDATE users
+            SET referrals_count = COALESCE(referrals_count, 0) + 1,
+                shards = COALESCE(shards, 0) + 1,
+                wheel_last_spin = 0
+            WHERE user_id = ?
+            """,
+            (referrer_id,),
+        )
+        discount_until_ts = datetime.now().timestamp() + 86400
+        conn.execute(
+            """
+            INSERT INTO user_bonuses (user_id, kind, until_ts)
+            VALUES (?, 'discount_25', ?)
+            ON CONFLICT(user_id, kind) DO UPDATE SET until_ts = excluded.until_ts
+            """,
+            (referrer_id, discount_until_ts),
+        )
+        return {
+            "referrer_id": referrer_id,
+            "referred_user_id": referred_user_id,
+            "reward_type": "wheel_discount",
+            "shards_added": 1,
+            "discount_pct": 25,
+            "discount_until_ts": discount_until_ts,
+            "pro_friends_used": pro_friends_done,
+            "activated_friends": total_activated,
+        }
 
 
 def process_referral(
@@ -250,46 +434,81 @@ def process_referral(
     bonus_days: int = 2,
     db_path: Path | None = None,
 ) -> tuple[bool, datetime | None]:
-    """Начисляет +2 дня PRO пригласившему другу (атомарно, без дублей и без накрутки ботами)."""
-    if not referrer_id or not referred_user_id or referrer_id == referred_user_id:
+    """Совместимая обёртка: мгновенная квалификация реферала (используется в прямых тестах/миграциях)."""
+    if not record_pending_referral(referrer_id, referred_user_id, db_path=db_path):
         return (False, None)
-    now = datetime.now(MSK_TZ)
-    with _conn(db_path) as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        already = conn.execute(
-            "SELECT id FROM referrals WHERE referred_user_id = ?", (referred_user_id,)
-        ).fetchone()
-        if already:
-            return (False, None)
-        # Лимит наград одному рефереру защищает от массовой накрутки фейковых аккаунтов
-        ref_count_row = conn.execute(
-            "SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (referrer_id,)
-        ).fetchone()
-        current_refs = int(ref_count_row[0]) if ref_count_row else 0
-        if current_refs >= config.REFERRAL_MAX_REWARDS:
-            return (False, None)
-
-        conn.execute(
-            "INSERT INTO referrals (referrer_id, referred_user_id, created_at) VALUES (?, ?, ?)",
-            (referrer_id, referred_user_id, now.isoformat()),
-        )
-        conn.execute(
-            "UPDATE users SET referrals_count = COALESCE(referrals_count, 0) + 1 WHERE user_id = ?",
-            (referrer_id,),
-        )
-        exp = _extend_subscription_in_conn(conn, referrer_id, "referral_bonus", bonus_days, now)
-    return (True, exp)
+    res = activate_pending_referral(referred_user_id, bonus_days=bonus_days, db_path=db_path)
+    if not res:
+        return (False, None)
+    return (True, res.get("expires_at"))
 
 
 def get_user_referral_stats(user_id: int, db_path: Path | None = None) -> dict:
     if not user_id:
-        return {"count": 0, "bonusDays": 0}
+        return {
+            "count": 0, "bonusDays": 0, "pendingCount": 0,
+            "proFriendsUsed": 0, "proFriendsMax": config.REFERRAL_PRO_MAX_FRIENDS,
+            "freeDaysEarned": 0, "freeDaysMax": config.REFERRAL_PRO_MAX_DAYS,
+        }
     with _conn(db_path) as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (user_id,)
+        rows = conn.execute(
+            "SELECT COALESCE(status, 'activated') AS st, COALESCE(reward_type, 'pro_days') AS rt FROM referrals WHERE referrer_id = ?",
+            (user_id,),
+        ).fetchall()
+    activated = [r for r in rows if r["st"] == "activated"]
+    pending_cnt = sum(1 for r in rows if r["st"] == "pending")
+    pro_friends_used = min(
+        config.REFERRAL_PRO_MAX_FRIENDS,
+        sum(1 for r in activated if r["rt"] == "pro_days"),
+    )
+    free_days_earned = min(config.REFERRAL_PRO_MAX_DAYS, pro_friends_used * config.REFERRAL_PRO_DAYS)
+    return {
+        "count": len(activated),
+        "pendingCount": pending_cnt,
+        "proFriendsUsed": pro_friends_used,
+        "proFriendsMax": config.REFERRAL_PRO_MAX_FRIENDS,
+        "freeDaysEarned": free_days_earned,
+        "freeDaysMax": config.REFERRAL_PRO_MAX_DAYS,
+        "bonusDays": free_days_earned,
+    }
+
+
+def get_tripwire_info(user_id: int, is_pro_active: bool, db_path: Path | None = None) -> dict:
+    """Возвращает 24ч окно сгорающего предложения (99₽ за 10 дней), когда бесплатный триал/подарок истёк."""
+    if not user_id or is_pro_active or user_id == config.OWNER_TELEGRAM_ID:
+        return {"active": False, "untilMs": 0}
+    now = datetime.now(MSK_TZ)
+    with _conn(db_path) as conn:
+        trow = conn.execute(
+            "SELECT trial_expires_at, tripwire_until FROM trial_claims WHERE user_id = ?",
+            (user_id,),
         ).fetchone()
-    cnt = int(row[0]) if row else 0
-    return {"count": cnt, "bonusDays": cnt * config.REFERRAL_PRO_DAYS}
+        srow = conn.execute(
+            "SELECT plan_id, expires_at FROM subscriptions WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+    until_dt = None
+    if trow and trow["tripwire_until"]:
+        try:
+            until_dt = datetime.fromisoformat(trow["tripwire_until"])
+            if until_dt.tzinfo is None:
+                until_dt = until_dt.replace(tzinfo=MSK_TZ)
+        except ValueError:
+            until_dt = None
+    elif srow and srow["plan_id"] in ("trial_3d", "trial_1d", "referral_24h", "referral_bonus"):
+        try:
+            exp_dt = datetime.fromisoformat(srow["expires_at"])
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=MSK_TZ)
+            if exp_dt <= now:
+                until_dt = exp_dt + timedelta(hours=24)
+        except ValueError:
+            until_dt = None
+
+    if until_dt and until_dt > now:
+        return {"active": True, "untilMs": int(until_dt.timestamp() * 1000)}
+    return {"active": False, "untilMs": 0}
 
 
 def revoke_subscription(user_id: int, db_path: Path | None = None) -> bool:
@@ -462,19 +681,52 @@ def get_revenue_summary(db_path: Path | None = None) -> dict:
 #  ЦЕНЫ, ПРОМОКОДЫ И НАТИВНЫЕ ИНВОЙСЫ MINI APP
 # ─────────────────────────────────────────────────────────
 
-def resolve_promo_discount(promo_code: str | None) -> tuple[str, int]:
-    """Проверяет промокод по серверной таблице config.PROMO_CODES."""
+def get_user_discount_bonus(user_id: int, db_path: Path | None = None) -> dict:
+    """Проверяет активную серверную 24ч скидку 25% из реферальной программы."""
+    if not user_id:
+        return {"active": False, "code": "", "discountPercent": 0, "untilMs": 0}
+    now_ts = datetime.now().timestamp()
+    with _conn(db_path) as conn:
+        try:
+            row = conn.execute(
+                "SELECT until_ts FROM user_bonuses WHERE user_id = ? AND kind = 'discount_25' AND until_ts > ?",
+                (user_id, now_ts),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            row = None
+    if row:
+        return {
+            "active": True,
+            "code": "REFERRAL25",
+            "discountPercent": 25,
+            "untilMs": int(float(row["until_ts"]) * 1000),
+        }
+    return {"active": False, "code": "", "discountPercent": 0, "untilMs": 0}
+
+
+def resolve_promo_discount(promo_code: str | None, user_id: int = 0, db_path: Path | None = None) -> tuple[str, int]:
+    """Проверяет промокод по серверной таблице или активному 24ч бонусу пользователя."""
     code = (promo_code or "").strip().upper()
+    if code == "REFERRAL25" or not code:
+        bonus = get_user_discount_bonus(user_id, db_path=db_path) if user_id else {"active": False}
+        if bonus["active"] and (code == "REFERRAL25" or not code):
+            return "REFERRAL25", 25
     if code in config.PROMO_CODES:
         return code, int(config.PROMO_CODES[code])
     return "", 0
 
 
-def calculate_plan_price(plan_key: str, method: str = "rub", promo_code: str | None = None) -> dict:
+def calculate_plan_price(
+    plan_key: str,
+    method: str = "rub",
+    promo_code: str | None = None,
+    user_id: int = 0,
+    db_path: Path | None = None,
+) -> dict:
     if plan_key not in PLANS:
         raise ValueError(f"Unknown plan: {plan_key}")
     plan = PLANS[plan_key]
-    code, discount_pct = resolve_promo_discount(promo_code)
+    code, discount_pct = resolve_promo_discount(promo_code, user_id=user_id, db_path=db_path)
 
     base_rub = int(plan["price_rub"])
     base_stars = int(plan["price_stars"])
@@ -532,7 +784,7 @@ async def create_invoice_link_api(
     user_id: int = 0,
 ) -> dict:
     """Создаёт официальную ссылку на счёт (createInvoiceLink) и регистрирует его в pending_invoices."""
-    pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code)
+    pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code, user_id=user_id)
     is_stars = pricing["method"] == "stars"
     payload = f"klim_tarot|{plan_key}|{pricing['method']}|{pricing['promo_code']}|{int(user_id or 0)}"[:128]
 
@@ -748,7 +1000,7 @@ async def handle_pre_checkout(update: Update, context: ContextTypes.DEFAULT_TYPE
                 await query.answer(ok=False, error_message="Этот счёт уже оплачен.")
                 return
 
-        pricing = calculate_plan_price(plan_key, method=method, promo_code=promo)
+        pricing = calculate_plan_price(plan_key, method=method, promo_code=promo, user_id=uid)
         expected_currency = pricing["currency"]
         expected_units = pricing["final_amount"] if expected_currency == "XTR" else pricing["final_amount"] * 100
 
@@ -808,3 +1060,44 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
         f"Все PRO-функции уже открыты в Mini App KLIM TAROT ✨",
         parse_mode=ParseMode.MARKDOWN,
     )
+
+
+async def notify_referral_reward(ref_event: dict | None, bot_token: str = "") -> None:
+    """Отправляет уведомление пригласившему после первого реального расклада друга."""
+    if not ref_event or not ref_event.get("referrer_id"):
+        return
+    token = (bot_token or config.BOT_TOKEN).strip()
+    if not token:
+        return
+    referrer_id = int(ref_event["referrer_id"])
+    reward_type = ref_event.get("reward_type")
+
+    if reward_type == "pro_days":
+        exp = ref_event.get("expires_at")
+        used = int(ref_event.get("pro_friends_used", 1))
+        days_done = min(config.REFERRAL_PRO_MAX_DAYS, used * config.REFERRAL_PRO_DAYS)
+        exp_line = exp.strftime("%d.%m.%Y %H:%M МСК") if exp else "продлено"
+        text = (
+            f"🎉 *Друг открыл свой первый расклад по твоей ссылке!*\n\n"
+            f"🎁 Тебе начислено *+{ref_event.get('days', 2)} дня PRO*\n"
+            f"📊 Реферальная шкала: *{days_done} из {config.REFERRAL_PRO_MAX_DAYS} бесплатных дней PRO*\n"
+            f"⏳ PRO активен до: `{exp_line}`"
+        )
+    else:
+        text = (
+            "🎉 *Друг активировался по твоей ссылке!*\n\n"
+            f"Лимит бесплатных дней PRO ({config.REFERRAL_PRO_MAX_DAYS} из {config.REFERRAL_PRO_MAX_DAYS}) уже заполнен, поэтому мы начислили:\n"
+            "🔮 *+1 Осколок Судьбы* и внеочередное вращение *Колеса Фортуны*\n"
+            "🔥 Персональную *скидку -25%* на любой тариф PRO *(действует 24 часа)*"
+        )
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    try:
+        timeout = aiohttp.ClientTimeout(total=8)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            await session.post(
+                url,
+                json={"chat_id": referrer_id, "text": text, "parse_mode": "Markdown"},
+            )
+    except Exception:
+        pass

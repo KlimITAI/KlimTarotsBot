@@ -123,12 +123,20 @@ export function apiAskOracle(payload) {
   return request('POST', '/api/draw/oracle', payload);
 }
 
-export function apiGetHistory(offset = 0) {
-  return request('GET', `/api/history?offset=${encodeURIComponent(offset)}`);
+export function apiGetHistory(offset = 0, favoritesOnly = false) {
+  return request('GET', `/api/history?offset=${encodeURIComponent(offset)}&favorites=${favoritesOnly ? 1 : 0}`);
 }
 
-export function apiUpdateHistoryNote(readingId, outcome, note = '') {
-  return request('PATCH', `/api/history/${encodeURIComponent(readingId)}`, { outcome, note });
+export function apiUpdateHistoryNote(readingId, outcome, note = undefined, isFavorite = undefined) {
+  const payload = {};
+  if (outcome !== undefined) payload.outcome = outcome;
+  if (note !== undefined) payload.note = note;
+  if (isFavorite !== undefined) payload.isFavorite = Boolean(isFavorite);
+  return request('PATCH', `/api/history/${encodeURIComponent(readingId)}`, payload);
+}
+
+export function apiAskReadingFollowup(readingId, question) {
+  return request('POST', '/api/reading/followup', { readingId, question });
 }
 
 export function apiClearHistory() {

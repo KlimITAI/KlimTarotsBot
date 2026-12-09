@@ -7116,3 +7116,423 @@ body.is-pro-mode .top-bar {
     max-height: 86dvh;
   }
 }
+
+/* ════════════════════════════════════════════════════════════════
+   v60 MONETIZATION, PAYWALL BLURS, TRIPWIRE, AI CHAT & DECK THEMES
+   ════════════════════════════════════════════════════════════════ */
+
+/* Tripwire 24h Urgency Banner */
+.tripwire-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(245, 201, 105, 0.16));
+  border: 1px solid rgba(245, 201, 105, 0.55);
+  box-shadow: 0 10px 26px rgba(244, 63, 94, 0.18);
+}
+
+.tripwire-banner-left { min-width: 0; }
+
+.tripwire-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fde68a;
+  margin-bottom: 3px;
+}
+
+.tripwire-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.tripwire-sub {
+  font-size: 12px;
+  color: var(--text-soft);
+  margin-top: 2px;
+}
+
+.btn-tripwire-cta {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #fde68a, #eab308);
+  color: #140f24;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(234, 179, 8, 0.35);
+}
+
+/* Referral Progress Bar Card */
+.invite-cap-card {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+  background: linear-gradient(155deg, rgba(245, 201, 105, 0.12), rgba(18, 15, 42, 0.92));
+  border: 1px solid rgba(245, 201, 105, 0.35);
+}
+
+.invite-cap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.invite-cap-friends {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold-soft);
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(245, 201, 105, 0.16);
+}
+
+.invite-cap-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.invite-cap-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f5c969, #e879f9);
+  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.invite-cap-sub {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* Paywall Blur & Overlay CTA */
+.tarot-flip-card.is-paywall-blurred .tarot-art-img,
+.tarot-flip-card.is-paywall-blurred .tarot-caption-bar {
+  filter: blur(7px) saturate(0.7);
+}
+
+.tarot-flip-card.is-paywall-blurred .tarot-face-front::after {
+  content: "🔒 PRO";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+  background: rgba(7, 6, 20, 0.45);
+}
+
+.paywall-blur-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+}
+
+.paywall-blur-content {
+  filter: blur(7px);
+  user-select: none;
+  pointer-events: none;
+  opacity: 0.58;
+}
+
+.paywall-overlay-cta {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  background: radial-gradient(circle at center, rgba(12, 10, 32, 0.84) 0%, rgba(7, 6, 20, 0.65) 100%);
+  z-index: 4;
+}
+
+.paywall-overlay-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fff;
+  max-width: 280px;
+  line-height: 1.4;
+}
+
+.btn-paywall-unlock {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #fde68a, #d99728);
+  color: #140f24;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(245, 201, 105, 0.42);
+}
+
+/* Result Header Share + Favorite Row */
+.result-top-share-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.btn-fav-reading {
+  width: 50px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 201, 105, 0.35);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 22px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-fav-reading.is-fav {
+  background: rgba(245, 201, 105, 0.2);
+  border-color: rgba(245, 201, 105, 0.75);
+  color: #fde047;
+  box-shadow: 0 0 18px rgba(253, 224, 71, 0.3);
+}
+
+.history-fav-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 16px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.history-fav-btn.is-fav {
+  color: #fde047;
+}
+
+/* PRO Deep Shadow Aspect */
+.pro-shadow-aspect {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e9d5ff;
+}
+
+.pro-shadow-aspect-lbl {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #d8b4fe;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+/* PRO Follow-up AI Chat */
+.followup-box {
+  position: relative;
+  margin: 16px 0;
+  padding: 15px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(22, 18, 52, 0.92), rgba(10, 9, 28, 0.96));
+  border: 1px solid rgba(245, 201, 105, 0.34);
+}
+
+.followup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.followup-title {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.followup-rem-pill {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(245, 201, 105, 0.14);
+  color: var(--gold-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.followup-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.followup-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.followup-q {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: rgba(245, 201, 105, 0.16);
+  border: 1px solid rgba(245, 201, 105, 0.35);
+  color: #fef3c7;
+  font-size: 13px;
+}
+
+.followup-a {
+  align-self: flex-start;
+  max-width: 96%;
+  padding: 10px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.followup-form {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-followup-send {
+  flex-shrink: 0;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #fde68a, #d99728);
+  color: #140f24;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-followup-send:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.followup-locked-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(7, 6, 20, 0.72);
+  border: 1px dashed rgba(245, 201, 105, 0.38);
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+
+/* Deck Style Selector & Themes (Classic / Dark Tarot / Cyber Neon) */
+.deck-style-bar {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chip-lock-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(245, 201, 105, 0.2);
+  color: #fde68a;
+  margin-left: 3px;
+}
+
+body.deck-style-dark .pickable-card-inner,
+body.deck-style-dark .tarot-face-back,
+body.deck-style-dark .tarot-face-front {
+  border-color: #94a3b8 !important;
+  background: linear-gradient(160deg, #090a10, #111827) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), inset 0 0 22px rgba(148, 163, 184, 0.2);
+}
+
+body.deck-style-dark .tarot-art-img {
+  filter: contrast(1.08) saturate(0.75) brightness(0.92);
+}
+
+body.deck-style-neon .pickable-card-inner,
+body.deck-style-neon .tarot-face-back,
+body.deck-style-neon .tarot-face-front {
+  border-color: #22d3ee !important;
+  background: linear-gradient(155deg, #0b0624, #250b4d) !important;
+  box-shadow: 0 0 20px rgba(34, 211, 238, 0.45), inset 0 0 18px rgba(232, 121, 249, 0.35);
+}
+
+body.deck-style-neon .tarot-face-front .card-face-name {
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.85);
+}
+
+/* Profile Compact 3-Card Stat Grid & Accuracy Panel */
+.profile-stats-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) !important;
+  gap: 8px;
+  margin: 14px 0 18px;
+}
+
+.profile-accuracy-panel {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-bottom: 12px;
+}
+
+.accuracy-bars-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.accuracy-stat-cell {
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+  font-size: 12px;
+}
+
+.outcome-pill.active[data-outcome="in_progress"] {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
