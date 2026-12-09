@@ -1,7 +1,13 @@
-import { ALL_CARDS, MAJOR_IDS, SPREADS, CATEGORIES, POSITION_LEADS } from './tarot-data.js?v=15';
+import { ALL_CARDS, MAJOR_IDS, SPREADS, CATEGORIES, POSITION_LEADS } from './tarot-data.js?v=59';
 import { PSYCH_CATEGORIES, PSYCH_GUIDES } from './psychology-data.js?v=8';
-import { ZODIAC_SIGNS, ELEMENT_LABELS, calculateCompatibility } from './zodiac-data.js?v=8';
-import * as api from './api-client.js?v=56';
+import {
+  ZODIAC_SIGNS,
+  ELEMENT_LABELS,
+  getZodiacIdxByDate,
+  calculateCompatibility,
+  calculateAdvancedCompatibility,
+} from './zodiac-data.js?v=59';
+import * as api from './api-client.js?v=59';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -79,12 +85,34 @@ setTimeout(applyTelegramSettings, 1200);
 function haptic(type = 'light') {
   if (!tg?.HapticFeedback) return;
   try {
-    if (['success', 'warning', 'error'].includes(type)) {
+    if (type === 'selection' && typeof tg.HapticFeedback.selectionChanged === 'function') {
+      tg.HapticFeedback.selectionChanged();
+    } else if (['success', 'warning', 'error'].includes(type)) {
       tg.HapticFeedback.notificationOccurred(type);
     } else {
       tg.HapticFeedback.impactOccurred(type);
     }
   } catch (_) {}
+}
+
+function spawnSparkles(targetEl, count = 12) {
+  if (!targetEl || !targetEl.getBoundingClientRect) return;
+  const rect = targetEl.getBoundingClientRect();
+  if (!rect.width && !rect.height) return;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('span');
+    p.className = 'tarot-sparkle-particle';
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const dist = 26 + Math.random() * 54;
+    p.style.left = `${cx}px`;
+    p.style.top = `${cy}px`;
+    p.style.setProperty('--tx', `${Math.round(Math.cos(angle) * dist)}px`);
+    p.style.setProperty('--ty', `${Math.round(Math.sin(angle) * dist)}px`);
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 900);
+  }
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -95,9 +123,11 @@ function haptic(type = 'light') {
 class SoundEngine {
   constructor() {
     this.enabled = localStorage.getItem('klim_tarot_sound') !== 'off';
+    // Фоновая музыка отключена по умолчанию, чтобы не перебивать плеер пользователя на телефоне
+    this.bgmEnabled = localStorage.getItem('klim_tarot_bgm') === 'on';
     const rawVol = localStorage.getItem('klim_tarot_vol_v2');
     const savedPct = rawVol !== null ? Number(rawVol) : NaN;
-    this.volumePercent = Number.isFinite(savedPct) && savedPct >= 0 && savedPct <= 100 ? savedPct : 75;
+    this.volumePercent = Number.isFinite(savedPct) && savedPct >= 0 && savedPct <= 100 ? savedPct : 55;
 
     const rawSfx = localStorage.getItem('klim_tarot_sfx_vol');
     const savedSfx = rawSfx !== null ? Number(rawSfx) : NaN;
@@ -125,6 +155,10 @@ class SoundEngine {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
     this.sfxVolumePercent = clamped;
     localStorage.setItem('klim_tarot_sfx_vol', String(clamped));
+    if (clamped > 0 && !this.enabled) {
+      this.enabled = true;
+      localStorage.setItem('klim_tarot_sound', 'on');
+    }
     return clamped;
   }
 
@@ -134,7 +168,6 @@ class SoundEngine {
   }
 
   _pctToGain(pct) {
-    // 0% -> 0, 75% -> ~0.64 (отчётливая, насыщенная атмосфера по умолчанию), 100% -> 0.85
     return Math.max(0, Math.min(0.85, (pct / 100) * 0.85));
   }
 
@@ -159,7 +192,7 @@ class SoundEngine {
     try {
       const src = ctx.createMediaElementSource(this.bgm);
       const gain = ctx.createGain();
-      gain.gain.value = this.enabled ? this.bgmTargetVol : 0;
+      gain.gain.value = (this.enabled && this.bgmEnabled) ? this.bgmTargetVol : 0;
       src.connect(gain).connect(ctx.destination);
       this.bgmGain = gain;
       this.bgmSourceConnected = true;
@@ -174,9 +207,13 @@ class SoundEngine {
     localStorage.setItem('klim_tarot_vol_v2', String(clamped));
 
     if (clamped === 0) {
-      this._applyBgmLevel(0);
+      this.bgmEnabled = false;
+      localStorage.setItem('klim_tarot_bgm', 'off');
+      if (this.bgm && !this.bgm.paused) this._fadeBgmTo(0, 260, true);
       return clamped;
     }
+    this.bgmEnabled = true;
+    localStorage.setItem('klim_tarot_bgm', 'on');
     if (!this.enabled) {
       this.enabled = true;
       localStorage.setItem('klim_tarot_sound', 'on');
@@ -189,6 +226,26 @@ class SoundEngine {
       this._applyBgmLevel(this.bgmTargetVol);
     }
     return clamped;
+  }
+
+  toggleBgm() {
+    this.bgmEnabled = !this.bgmEnabled;
+    localStorage.setItem('klim_tarot_bgm', this.bgmEnabled ? 'on' : 'off');
+    if (this.bgmEnabled) {
+      if (!this.enabled) {
+        this.enabled = true;
+        localStorage.setItem('klim_tarot_sound', 'on');
+      }
+      if (this.volumePercent <= 0) {
+        this.volumePercent = 55;
+        this.bgmTargetVol = this._pctToGain(55);
+        localStorage.setItem('klim_tarot_vol_v2', '55');
+      }
+      this._playCurrentTrack(true);
+    } else if (this.bgm && !this.bgm.paused) {
+      this._fadeBgmTo(0, 280, true);
+    }
+    return this.bgmEnabled;
   }
 
   _ensureCtx() {
@@ -293,17 +350,19 @@ class SoundEngine {
   startAmbience() {
     if (!this.enabled) return;
     const audio = this._ensureBgm();
+    if (!this.bgmEnabled) return;
     if (!audio.paused && this.bgmStarted) return;
     this._playCurrentTrack(true);
   }
 
-  // Ручное переключение между двумя треками
   nextTrack() {
     this.trackIndex = (this.trackIndex + 1) % this.playlist.length;
     if (!this.enabled) {
       this.enabled = true;
       localStorage.setItem('klim_tarot_sound', 'on');
     }
+    this.bgmEnabled = true;
+    localStorage.setItem('klim_tarot_bgm', 'on');
     const audio = this._ensureBgm();
     audio.pause();
     audio.currentTime = 0;
@@ -316,11 +375,29 @@ class SoundEngine {
     localStorage.setItem('klim_tarot_sound', this.enabled ? 'on' : 'off');
     if (this.enabled) {
       this.playTap();
-      this._playCurrentTrack(true);
+      if (this.bgmEnabled) this._playCurrentTrack(true);
     } else if (this.bgm && !this.bgm.paused) {
-      this._fadeBgmTo(0, 350, true);
+      this._fadeBgmTo(0, 260, true);
     }
     return this.enabled;
+  }
+
+  playWheelTick() {
+    const scale = this._sfxScale();
+    if (scale <= 0) return;
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.025);
+    gain.gain.setValueAtTime(0.055 * scale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.035);
   }
 
   // Особенный мистический звук перехода с разлётом карт (0ms задержки, мягкий бархатный свист)
@@ -671,17 +748,33 @@ function drawRandomCards(n) {
   }));
 }
 
-function buildSynthesis(spreadName, positions, drawn) {
+const OFFLINE_CRISIS_IDS = new Set([
+  'tower', 'devil', 'death', 'hanged', 'moon',
+  'swords_3', 'swords_5', 'swords_7', 'swords_8', 'swords_9', 'swords_10',
+  'pentacles_5', 'cups_5', 'cups_7',
+]);
+
+function buildSynthesis(spreadName, positions, drawn, question = '') {
   const n = drawn.length;
+  if (n === 0) return { intro: '', arc: '', blindSpot: '', keyAdvice: '', tone: 'pragmatic' };
+  const qPrefix = question && question.trim() ? `По запросу «${question.trim().slice(0, 110)}»: ` : '';
+
   if (n === 1) {
     const { card, reversed } = drawn[0];
     const kw = (reversed ? card.reversed : card.upright).split(',')[0].trim().toLowerCase();
+    const isHeavy = OFFLINE_CRISIS_IDS.has(card.id) || (reversed && (card.yes_weight || 0) >= 0);
     return {
-      intro: reversed
-        ? `Аркан «${card.name}» лёг в теневой (перевёрнутой) позиции. Это призыв не торопить внешние события, а обратить внимание на тему «${kw}» и внутренне перенастроиться.`
-        : `Аркан «${card.name}» задаёт чистый прямой вектор. Ваша ключевая опора сейчас — «${kw}», доверяйте естественному течению дел.`,
+      intro: isHeavy
+        ? `${qPrefix}Выпал жёсткий сигнал — «${card.name}»${reversed ? ' (перевёрнутая)' : ''}. Ключевой узел: «${kw}». Ситуация требует трезвой коррекции курса, а не ожидания.`
+        : reversed
+        ? `${qPrefix}Аркан «${card.name}» лёг перевёрнутым: импульс тормозит фактор «${kw}». Продвижение буксует, пока не устранена внутренняя или организационная ошибка.`
+        : `${qPrefix}Аркан «${card.name}» фиксирует рабочий вектор «${kw}». Опора есть, но итог зависит от точности действий, а не удачи.`,
       arc: card.story,
+      blindSpot: OFFLINE_CRISIS_IDS.has(card.id)
+        ? `Болевая точка «${card.name}» (${kw}): попытка сгладить углы или отложить разговор лишь усилит потери.`
+        : `Проверьте мелкие условия и допущения: риск прячется там, где вы решили «и так сойдёт».`,
       keyAdvice: card.advice,
+      tone: isHeavy ? 'warning' : (reversed ? 'sober' : 'direct'),
     };
   }
 
@@ -691,66 +784,73 @@ function buildSynthesis(spreadName, positions, drawn) {
   const firstKw = (first.reversed ? first.card.reversed : first.card.upright).split(',')[0].trim().toLowerCase();
   const lastKw = (last.reversed ? last.card.reversed : last.card.upright).split(',')[0].trim().toLowerCase();
 
-  // Подсчёт распределения стихий и арканов
   const suitCounts = { major: 0, wands: 0, cups: 0, swords: 0, pentacles: 0 };
   drawn.forEach(({ card }) => {
     if (MAJOR_IDS.has(card.id)) suitCounts.major++;
     else if (suitCounts[card.suit] !== undefined) suitCounts[card.suit]++;
   });
 
-  const majorDrawn = drawn.filter(d => MAJOR_IDS.has(d.card.id));
-  const revCount = drawn.filter(d => d.reversed).length;
+  const majorDrawn = drawn.filter((d) => MAJOR_IDS.has(d.card.id));
+  const heavyDrawn = drawn.filter(
+    (d) => OFFLINE_CRISIS_IDS.has(d.card.id) || (d.reversed && ['sun', 'world', 'emperor', 'justice', 'lovers', 'pentacles_10'].includes(d.card.id))
+  );
+  const revCount = drawn.filter((d) => d.reversed).length;
 
-  // 1. Динамическая характеристика момента (Intro)
+  let tone = 'pragmatic';
   let intro = '';
-  if (majorDrawn.length >= Math.ceil(n * 0.5)) {
-    const names = majorDrawn.map(d => `«${d.card.name}»`).join(' и ');
-    intro = `Ситуация носит судьбоносный, кармический характер: сразу ${majorDrawn.length} из ${n} карт — Старшие Арканы (${names}). Происходящее сейчас формирует ваш долгосрочный фундамент и не зависит от мелких случайностей.`;
-  } else if (suitCounts.wands >= Math.ceil(n * 0.4)) {
-    intro = `В раскладе ярко доминирует стихия Огня (Жезлы) — импульс воли, амбиций и активных шагов. Время сомнений прошло: ситуация ждёт от вас смелости, инициативы и прямого движения вперёд.`;
-  } else if (suitCounts.cups >= Math.ceil(n * 0.4)) {
-    intro = `Главенствует стихия Воды (Кубки) — сфера сердца, интуиции и искренних связей. Ключ к ответу лежит не в сухих расчётах, а в вашем эмоциональном комфорте и доверии собственному чутью.`;
+  if (heavyDrawn.length >= 2 || (heavyDrawn.length > 0 && OFFLINE_CRISIS_IDS.has(last.card.id))) {
+    const names = heavyDrawn.slice(0, 3).map((d) => `«${d.card.name}»`).join(', ');
+    intro = `${qPrefix}Расклад вскрывает жёсткое напряжение: в узловых точках ${names}. Ситуация не «рассосётся сама» — цена бездействия сейчас выше цены честного решения.`;
+    tone = 'warning';
+  } else if (majorDrawn.length >= Math.ceil(n * 0.5)) {
+    const names = majorDrawn.slice(0, 3).map((d) => `«${d.card.name}»`).join(' и ');
+    intro = `${qPrefix}Концентрация Старших Арканов (${majorDrawn.length} из ${n}: ${names}). Вопрос упирается в системный выбор и смену правил, которые больше нельзя откладывать.`;
+    tone = 'sober';
   } else if (suitCounts.swords >= Math.ceil(n * 0.4)) {
-    intro = `Ведущая энергия — стихия Воздуха (Мечи). Происходит ментальная трансформация: пора отсечь лишние иллюзии, посмотреть правде в глаза и принять взвешенное, принципиальное решение.`;
+    intro = `${qPrefix}Доминируют Мечи (${suitCounts.swords} из ${n}) — конфликт логик и жёсткие решения. Нужны факты и границы вместо эмоциональных компромиссов.`;
+    tone = 'sober';
+  } else if (suitCounts.wands >= Math.ceil(n * 0.4)) {
+    intro = `${qPrefix}Ведёт Огонь (Жезлы): высокий напор и инициатива, но без расчёта импульс выгорит.`;
+  } else if (suitCounts.cups >= Math.ceil(n * 0.4)) {
+    intro = `${qPrefix}Преобладают Кубки: фокус на эмоциональной связке и ожиданиях — осторожнее с проекциями на людей.`;
   } else if (suitCounts.pentacles >= Math.ceil(n * 0.4)) {
-    intro = `Расклад опирается на стихию Земли (Пентакли) — материальные ресурсы, финансовую устойчивость и практический результат. Фокус на стабильности, надёжности и пошаговом укреплении позиций.`;
+    intro = `${qPrefix}Опора на Пентакли: результат решат деньги, сроки, договоры и дисциплина, а не слова.`;
   } else if (revCount >= Math.ceil(n * 0.5)) {
-    intro = `Большинство карт (${revCount} из ${n}) выпали в теневом (перевёрнутом) положении. Это период внутренней настройки: видимая пауза на деле даёт вам шанс вовремя исправить скрытые ошибки.`;
+    intro = `${qPrefix}${revCount} из ${n} карт перевёрнуты — ресурс уходит на внутреннее сопротивление или замалчивание проблемы.`;
+    tone = 'sober';
   } else {
-    intro = `Перед вами сбалансированный полифоничный расклад: энергии распределены гармонично, соединяя и практические действия, и искреннее эмоциональное участие.`;
+    intro = `${qPrefix}Энергии распределены ровно: сценарий не жёстко задан и зависит от того, какой рычаг вы нажмёте первым.`;
   }
 
-  // 2. Динамическая сюжетная дуга (Arc)
-  const firstPosName = (positions[0] || 'Исходная точка').split('(')[0].trim();
+  const firstPosName = (positions[0] || 'Старт').split('(')[0].trim();
   const lastPosName = (positions[n - 1] || 'Итог').split('(')[0].trim();
-
   let middleClause = '';
   if (middle.length > 0) {
     const midCard = middle[0];
     const midKw = (midCard.reversed ? midCard.card.reversed : midCard.card.upright).split(',')[0].trim().toLowerCase();
-    middleClause = ` проходя через призму «${midCard.card.name}» (${midKw}),`;
+    middleClause = ` через точку «${midCard.card.name}» (${midKw})`;
   }
 
+  const lastNeg = OFFLINE_CRISIS_IDS.has(last.card.id) || last.reversed || (last.card.yes_weight || 0) < 0;
   let arc = '';
-  if (first.reversed && !last.reversed) {
-    arc = `Сюжет начинается с преодоления («${first.card.name}» в ${firstPosName}: ${firstKw}), но${middleClause} уверенно выводит вас к созидательному финалу «${last.card.name}» (${lastPosName}: ${lastKw}). Это сильная дуга освобождения от сложностей.`;
-  } else if (!first.reversed && last.reversed) {
-    arc = `Старт уверенный («${first.card.name}» в ${firstPosName}: ${firstKw}), однако${middleClause} завершающий аркан «${last.card.name}» выпал перевёрнутым. Это совет: не форсируйте события на финише и перепроверьте детали.`;
-  } else if (last.card.yes_weight > 0 && !last.reversed) {
-    arc = `Вектор развивается последовательно и гармонично: от стартовой энергии «${first.card.name}» (${firstKw})${middleClause} к прямому успеху в позиции «${lastPosName}» («${last.card.name}»: ${lastKw}). Путь свободен.`;
+  if (lastNeg) {
+    arc = `Динамика от «${firstPosName}» («${first.card.name}»: ${firstKw})${middleClause} выводит в сложный финал «${lastPosName}» — «${last.card.name}» (${lastKw}). Если ничего не менять, точка принесёт просадку или острый конфликт.`;
+  } else if (first.reversed || OFFLINE_CRISIS_IDS.has(first.card.id)) {
+    arc = `Вход тяжёлый («${first.card.name}»: ${firstKw}), но связка${middleClause} вытягивает ситуацию к рабочему итогу «${last.card.name}» (${lastKw}) — через прямой разбор, а не обход проблемы.`;
   } else {
-    arc = `Линия от «${first.card.name}» (${firstKw})${middleClause} к финальной позиции «${last.card.name}» (${lastKw}) советует действовать взвешенно, сохраняя внутреннее равновесие.`;
+    arc = `Вектор от «${first.card.name}» (${firstKw})${middleClause} к «${last.card.name}» (${lastPosName}: ${lastKw}) даёт реальный шанс на результат при сохранении контроля над деталями.`;
   }
 
-  // 3. Точечный панчлайн-совет (Key Advice)
-  let keyAdvice = last.card.advice;
-  if (last.reversed) {
-    keyAdvice = `Учтите теневой намёк карты «${last.card.name}»: ${last.card.reversed.split(',')[0].toLowerCase()}. ${last.card.advice}`;
-  } else if (first.card.advice && first.card.advice !== last.card.advice) {
-    keyAdvice = `${last.card.advice} Опирайтесь на силу «${first.card.name}» (${firstKw}).`;
-  }
+  const blindSpot = heavyDrawn.length > 0
+    ? `Слепая зона по «${heavyDrawn[0].card.name}»: иллюзия или промедление там, где нужен жёсткий пересмотр условий.`
+    : 'Риск в самоуверенности: проверьте обещания, сроки и скрытые затраты до того, как сделаете шаг.';
 
-  return { intro, arc, keyAdvice };
+  const actionPrefix = tone === 'warning' ? 'Антикризисный шаг: ' : 'Практический шаг: ';
+  const keyAdvice = last.reversed
+    ? `${actionPrefix}устраните риск по перевёрнутой «${last.card.name}» (${lastKw}). ${last.card.advice}`
+    : `${actionPrefix}${last.card.advice}`;
+
+  return { intro, arc, blindSpot, keyAdvice, tone };
 }
 
 /* ── МЕСТНОЕ ВРЕМЯ ПОЛЬЗОВАТЕЛЯ: КАРТА ДНЯ И НОЧИ + КУЛДАУНЫ ── */
@@ -949,81 +1049,11 @@ const CloudSync = {
       }
     } catch (_) {}
 
-    // 3. Серверная фоновая синхронизация (Render API)
+    // 3. Авторизованная серверная синхронизация (Render REST API через initData / signed token)
     setTimeout(() => {
-      const uid = getTelegramUserId();
-      if (uid) CloudSync.fetchServerSync(uid);
+      syncWithServer();
     }, 400);
   },
-
-  fetchServerSync(uid) {
-    if (!uid) return;
-    const url = `https://klimtarotsbot.onrender.com/api/sync_state?uid=${uid}`;
-    fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' } })
-      .then((res) => {
-        if (!res.ok) throw new Error('Status ' + res.status);
-        return res.json();
-      })
-      .then((data) => {
-        if (!data || data.status !== 'ok') return;
-        if (typeof state === 'undefined' || !state) return;
-        if (data.is_owner || data.is_forever || data.pro_days >= 365 || data.pro_days >= 9999) {
-          if (data.is_owner) state.isOwner = true;
-          state.proDays = 9999;
-          localStorage.setItem('klim_tarot_pro_days', '9999');
-          localStorage.setItem('klim_tarot_pro_granted', 'true');
-        } else if (data.pro_days !== undefined) {
-          state.proDays = data.pro_days;
-          localStorage.setItem('klim_tarot_pro_days', String(data.pro_days));
-          if (data.pro_days > 0) {
-            localStorage.setItem('klim_tarot_pro_granted', 'true');
-          } else {
-            localStorage.removeItem('klim_tarot_pro_granted');
-          }
-        }
-        if (data.pro_expires_at) {
-          try {
-            state.proExpiresAt = new Date(data.pro_expires_at).getTime();
-            localStorage.setItem('klim_tarot_pro_exp', String(state.proExpiresAt));
-          } catch (_) {}
-        }
-        if (data.referral_count !== undefined) {
-          state.referralCount = data.referral_count;
-          state.referralBonusDays = data.referral_bonus_days || (data.referral_count * 2);
-          localStorage.setItem('klim_tarot_ref_count', String(state.referralCount));
-          localStorage.setItem('klim_tarot_ref_bonus', String(state.referralBonusDays));
-        }
-        if (data.shards !== undefined && data.shards > parseInt(localStorage.getItem('klim_tarot_shards') || '0', 10)) {
-          localStorage.setItem('klim_tarot_shards', String(data.shards));
-          if (typeof renderShardsUI === 'function') renderShardsUI();
-        }
-        if (data.wheel_last && data.wheel_last > parseInt(localStorage.getItem('klim_tarot_wheel_last') || '0', 10)) {
-          localStorage.setItem('klim_tarot_wheel_last', String(data.wheel_last));
-          if (typeof checkWheelCooldown === 'function') checkWheelCooldown();
-        }
-        if (typeof updateProDaysUI === 'function') updateProDaysUI();
-        if (typeof updateProfileUI === 'function') updateProfileUI();
-      })
-      .catch(() => {});
-  },
-
-  postProGrant(grantDays = 2) {
-    const uid = getTelegramUserId();
-    if (!uid) return;
-    const url = `https://klimtarotsbot.onrender.com/api/sync_state`;
-    const body = {
-      uid,
-      grant_pro_days: grantDays,
-      wheel_last: parseInt(localStorage.getItem('klim_tarot_wheel_last') || '0', 10),
-      shards: parseInt(localStorage.getItem('klim_tarot_shards') || '0', 10),
-      daily_card_key: localStorage.getItem('klim_tarot_daily_local') || ''
-    };
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    }).catch(() => {});
-  }
 };
 
 function getDailyCard() {
@@ -1138,6 +1168,24 @@ function showCooldownModal(kind, remainingMs) {
 }
 
 function loadHistory() {
+  if (state?.serverSynced && Array.isArray(state.serverHistory)) {
+    return state.serverHistory.map((item) => ({
+      id: item.id,
+      spreadKey: item.spreadKey,
+      spreadName: item.spreadName,
+      friendName: item.friendName || null,
+      question: item.question || '',
+      cards: (item.cards || []).map((c) => ({
+        id: c.card?.id || c.id,
+        reversed: Boolean(c.reversed),
+      })),
+      synthesis: item.synthesis || null,
+      outcome: item.outcome || '',
+      note: item.note || '',
+      source: item.source || 'webapp',
+      time: item.time || '',
+    }));
+  }
   try {
     return JSON.parse(localStorage.getItem('klim_tarot_history') || '[]');
   } catch (_) {
@@ -1146,13 +1194,28 @@ function loadHistory() {
 }
 
 function saveReadingToHistory(reading) {
-  const list = loadHistory();
-  list.unshift({
-    id: Date.now(),
-    time: new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+  const entry = {
+    id: reading.id || Date.now(),
+    time: reading.time || new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+    outcome: reading.outcome || '',
+    note: reading.note || '',
     ...reading,
-  });
+  };
+  const list = (() => {
+    try { return JSON.parse(localStorage.getItem('klim_tarot_history') || '[]'); } catch (_) { return []; }
+  })();
+  list.unshift(entry);
   localStorage.setItem('klim_tarot_history', JSON.stringify(list.slice(0, 25)));
+  if (Array.isArray(state.serverHistory)) {
+    state.serverHistory.unshift({
+      ...entry,
+      cards: (entry.cards || []).map((it) => ({
+        card: ALL_CARDS.find((c) => c.id === (it.card?.id || it.id)) || it.card,
+        reversed: Boolean(it.reversed),
+      })),
+    });
+    state.historyTotal = Math.max(state.historyTotal || 0, state.serverHistory.length);
+  }
   const total = (parseInt(localStorage.getItem('klim_tarot_total_readings') || '0', 10) || list.length) + 1;
   localStorage.setItem('klim_tarot_total_readings', String(total));
   updateHistoryCounter();
@@ -1226,7 +1289,12 @@ function getTelegramUser() {
 
 function isAppOwner() {
   const uid = getTelegramUserId();
-  return uid === OWNER_TELEGRAM_ID || (typeof state !== 'undefined' && state && !!state.isOwner);
+  if (uid === OWNER_TELEGRAM_ID) return true;
+  try {
+    return Boolean(state && state.isOwner);
+  } catch (_) {
+    return false;
+  }
 }
 
 
@@ -1298,7 +1366,11 @@ function checkProAccessFromEnv() {
 
 function hasProAccess() {
   if (isAppOwner()) return true;
-  if (typeof state !== 'undefined' && state?.serverSynced && state?.serverProAccess) return true;
+  try {
+    if (state && state.serverSynced) {
+      return !!state.serverProAccess;
+    }
+  } catch (_) {}
   return checkProAccessFromEnv();
 }
 
@@ -1310,15 +1382,22 @@ const state = {
   activePsychCat: 'all',
   compatSignA: 'aries',
   compatSignB: 'leo',
+  compatContext: 'love',
+  historyFilter: 'all',
+  historyTotal: 0,
+  historyLocked: 0,
   dictQuery: '',
   drawSession: null, // { spread, friendName, question, needed, pool, picked: [] }
   lastReading: null,
   oracleFlipped: false,
+  oracleBusy: false,
+  finalizeBusy: false,
   serverSynced: false,
   serverProAccess: false,
   serverHistory: null,
   serverLeaderboard: null,
   serverDaily: null,
+  bonuses: {},
   cooldownUntil: { spread: 0, oracle: 0, friend: 0 },
   wheelCooldownUntil: 0,
   proDays: parseInt(localStorage.getItem('klim_tarot_pro_days') || '0', 10),
@@ -1326,10 +1405,11 @@ const state = {
   referralCount: parseInt(localStorage.getItem('klim_tarot_ref_count') || '0', 10),
   referralBonusDays: parseInt(localStorage.getItem('klim_tarot_ref_bonus') || '0', 10),
   isOwner: getTelegramUserId() === OWNER_TELEGRAM_ID,
-  isProMode: hasProAccess() && (localStorage.getItem('klim_tarot_pro_mode') !== 'false'),
+  isProMode: false,
   proDeckMode: localStorage.getItem('klim_tarot_pro_deck') || 'all', // 'all' | 'major' | 'minor'
   proReversals: parseFloat(localStorage.getItem('klim_tarot_pro_rev') || '0.5'), // 0.5 | 0.25 | 0
 };
+state.isProMode = hasProAccess() && (localStorage.getItem('klim_tarot_pro_mode') !== 'false');
 
 function getRemainingProDays() {
   const uid = getTelegramUserId();
@@ -1846,6 +1926,7 @@ function pickDeckCard(idx, btnEl) {
   if (btnEl.classList.contains('picked')) return;
 
   btnEl.classList.add('picked');
+  spawnSparkles(btnEl, 10);
   const chosen = s.pool[idx];
   s.picked.push(chosen);
   preloadCardImage(chosen.card);
@@ -1956,26 +2037,56 @@ function openDailyCardReading() {
   document.getElementById('synthesis-card')?.classList.add('hidden');
   document.querySelector('#view-result .result-actions')?.classList.add('hidden');
 
-  const manifestNow = () => {
-    const daily = drawAndSaveDailyCard();
+  const manifestNow = async () => {
+    const btnManifest = document.getElementById('btn-manifest-daily');
+    if (btnManifest) {
+      btnManifest.disabled = true;
+      btnManifest.innerHTML = '<span>✦ Открываем аркан...</span>';
+    }
+    spawnSparkles(document.getElementById('daily-void-slot'), 16);
+    sound.playShuffle();
+
+    let daily;
+    let serverSynth = null;
+    let readingId = 0;
+    try {
+      const apiRes = await api.apiDrawDaily();
+      if (apiRes && apiRes.card) {
+        CloudSync.set(
+          'klim_tarot_daily_local',
+          JSON.stringify({ periodKey: apiRes.period.periodKey, cardId: apiRes.card.id, reversed: apiRes.reversed })
+        );
+        daily = { card: apiRes.card, reversed: apiRes.reversed, opened: Boolean(apiRes.already), period: apiRes.period };
+        serverSynth = apiRes.synthesis || null;
+        readingId = apiRes.readingId || 0;
+      }
+    } catch (_) {}
+
+    if (!daily) {
+      daily = drawAndSaveDailyCard();
+    }
     preloadCardImage(daily.card);
     const p = daily.period;
     const reading = {
+      id: readingId || Date.now(),
       spreadKey: 'card_of_day',
       spreadName: p.title,
       spreadDesc: `${p.dateStr} (${p.timeStr}) · ${p.nextNote}`,
       positions: [p.position],
       drawn: [{ card: daily.card, reversed: daily.reversed }],
+      synthesis: serverSynth,
       friendName: null,
       question: '',
       isDaily: true,
     };
     saveReadingToHistory({
+      id: reading.id,
       spreadKey: reading.spreadKey,
       spreadName: reading.spreadName,
       friendName: null,
       question: '',
       cards: [{ id: daily.card.id, reversed: daily.reversed }],
+      synthesis: serverSynth,
     });
     refreshHomeBanner();
     renderReadingResult(reading);
@@ -1986,27 +2097,84 @@ function openDailyCardReading() {
   navigateTo('result');
 }
 
-function finalizeReading() {
+async function finalizeReading() {
   const s = state.drawSession;
-  if (!s) return;
-  const question = document.getElementById('draw-question-input').value.trim();
+  if (!s || state.finalizeBusy) return;
+  state.finalizeBusy = true;
+  const question = document.getElementById('draw-question-input')?.value?.trim() || '';
+  const cooldownKind = s.friendName ? 'friend' : 'spread';
 
-  const reading = {
-    spreadKey: s.spread.key,
-    spreadName: s.spread.name,
-    spreadDesc: s.spread.desc,
-    positions: s.spread.positions,
-    drawn: s.picked,
-    friendName: s.friendName,
-    question,
-  };
+  // Подготовка скелетона на экране результата при сетевом вызове
+  const synEl = document.getElementById('synthesis-card');
+  if (synEl) {
+    synEl.innerHTML = `<div class="skeleton-block" style="height:120px;"></div>`;
+  }
+
+  let reading = null;
+  try {
+    const apiRes = await api.apiDrawSpread({
+      spreadKey: s.spread.key,
+      customTopic: s.spread.key === 'custom_topic' ? (question || s.spread.name) : '',
+      customCount: s.spread.positions.length,
+      friendName: s.friendName || null,
+      question,
+      deckMode: state.proDeckMode,
+      revProb: state.proReversals,
+      clientCards: s.picked.map((p) => ({ cardId: p.card.id, reversed: Boolean(p.reversed) })),
+    });
+    if (apiRes && Array.isArray(apiRes.drawn)) {
+      reading = {
+        id: apiRes.readingId || Date.now(),
+        spreadKey: apiRes.spreadKey,
+        spreadName: apiRes.spreadName,
+        spreadDesc: apiRes.spreadDesc || s.spread.desc,
+        positions: apiRes.positions || s.spread.positions,
+        drawn: apiRes.drawn,
+        synthesis: apiRes.synthesis || null,
+        extras: apiRes.extras || null,
+        extrasLocked: apiRes.extrasLocked || null,
+        friendName: apiRes.friendName || s.friendName || null,
+        question: apiRes.question || question,
+      };
+      if (apiRes.cooldownsMs) {
+        Object.entries(apiRes.cooldownsMs).forEach(([k, ms]) => {
+          state.cooldownUntil[k] = Date.now() + Number(ms || 0);
+        });
+      }
+    }
+  } catch (err) {
+    if (err?.status === 429 && err?.data?.status === 'cooldown') {
+      state.finalizeBusy = false;
+      const remMs = Number(err.data.remainingMs || 60000);
+      state.cooldownUntil[cooldownKind] = Date.now() + remMs;
+      showCooldownModal(cooldownKind, remMs);
+      return;
+    }
+  } finally {
+    state.finalizeBusy = false;
+  }
+
+  if (!reading) {
+    reading = {
+      id: Date.now(),
+      spreadKey: s.spread.key,
+      spreadName: s.spread.name,
+      spreadDesc: s.spread.desc,
+      positions: s.spread.positions,
+      drawn: s.picked,
+      friendName: s.friendName,
+      question,
+    };
+  }
 
   saveReadingToHistory({
+    id: reading.id,
     spreadKey: reading.spreadKey,
     spreadName: reading.spreadName,
     friendName: reading.friendName,
     question: reading.question,
     cards: reading.drawn.map((d) => ({ id: d.card.id, reversed: d.reversed })),
+    synthesis: reading.synthesis || null,
   });
 
   renderReadingResult(reading);
@@ -2066,9 +2234,10 @@ function renderReadingResult(reading) {
     cardEl.addEventListener('click', () => openCardModal(card, reversed));
     grid.appendChild(cardEl);
 
-    // Staggered 3D flip with celestial sound
+    // Staggered 3D flip with celestial sound & sparkles
     setTimeout(() => {
       cardEl.classList.add('flipped');
+      if (idx === 0) spawnSparkles(cardEl, 10);
       if (idx < 4) {
         sound.playCardFlip(MAJOR_IDS.has(card.id), reversed);
       }
@@ -2098,68 +2267,93 @@ function renderReadingResult(reading) {
   document.getElementById('result-hero').after(clientBtn);
 
   // 🌟 TOP SYNTHESIS: Bottom-Line Up Front (Directly under cards)
-  const syn = buildSynthesis(reading.spreadName, reading.positions, reading.drawn);
+  const syn = (reading.synthesis && typeof reading.synthesis === 'object' && reading.synthesis.intro)
+    ? reading.synthesis
+    : buildSynthesis(reading.spreadName, reading.positions, reading.drawn, reading.question || '');
   const synEl = document.getElementById('synthesis-card');
+  synEl.classList.toggle('tone-warning', syn.tone === 'warning');
   synEl.innerHTML = `
     <div class="synthesis-top-row">
-      <div class="synthesis-badge">✦ ГЛАВНЫЙ СИНТЕЗ</div>
+      <div class="synthesis-badge">${syn.tone === 'warning' ? '⚠️ ТРЕЗВЫЙ РАЗБОР' : '✦ ГЛАВНЫЙ СИНТЕЗ'}</div>
       <div class="synthesis-spread-pill">${escapeHtml(reading.spreadName)}</div>
     </div>
     <div class="synthesis-punchline-card">
       <div class="punchline-gem">🎯</div>
       <div class="punchline-content">
-        <div class="punchline-caption">КЛЮЧЕВОЙ ВЫВОД РАСКЛАДА</div>
-        <div class="punchline-text">${escapeHtml(syn.keyAdvice)}</div>
+        <div class="punchline-caption">ЧТО ДЕЛАТЬ ПРЯМО СЕЙЧАС</div>
+        <div class="punchline-text">${escapeHtml(syn.keyAdvice || '')}</div>
       </div>
     </div>
     <div class="synthesis-story-grid">
       <div class="synthesis-mini-card">
-        <div class="synthesis-step-badge">1. СУТЬ МОМЕНТА</div>
-        <p>${escapeHtml(syn.intro)}</p>
+        <div class="synthesis-step-badge">1. СУТЬ КАРТИНЫ</div>
+        <p>${escapeHtml(syn.intro || '')}</p>
       </div>
       <div class="synthesis-mini-card">
-        <div class="synthesis-step-badge">2. ВЕКТОР СОБЫТИЙ</div>
-        <p>${escapeHtml(syn.arc)}</p>
+        <div class="synthesis-step-badge">2. ВЕКТОР И ПОСЛЕДСТВИЯ</div>
+        <p>${escapeHtml(syn.arc || '')}</p>
       </div>
     </div>
+    ${syn.blindSpot ? `<div class="synthesis-blindspot"><strong>🔍 Слепая зона и самообман:</strong> ${escapeHtml(syn.blindSpot)}</div>` : ''}
   `;
 
-  // PRO Preview or Full PRO Matrix (включая временные 30-минутные бонусы из Колеса)
+  // PRO Preview or Full PRO Matrix (учитываем реальные бонусы сервера + локальный остаток)
   const oldTeaser = document.getElementById('pro-teaser-banner');
   if (oldTeaser) oldTeaser.remove();
 
-  const isOwnerUser = isAppOwner();
-  const hasFullPro = hasProAccess();
-  const shadowExp = parseInt(localStorage.getItem('klim_tarot_item_shadow_exp') || '0', 10);
-  const elementsExp = parseInt(localStorage.getItem('klim_tarot_item_elements_exp') || '0', 10);
+  const isFullPro = hasProAccess() && state.isProMode;
   const nowTs = Date.now();
+  const shadowExp = Math.max(
+    Number(state.bonuses?.shadow || 0),
+    parseInt(localStorage.getItem('klim_tarot_item_shadow_exp') || '0', 10)
+  );
+  const elementsExp = Math.max(
+    Number(state.bonuses?.elements || 0),
+    parseInt(localStorage.getItem('klim_tarot_item_elements_exp') || '0', 10)
+  );
   const hasShadowTrial = shadowExp > nowTs;
   const hasElementsTrial = elementsExp > nowTs;
 
-  if (state.isProMode || hasShadowTrial || hasElementsTrial) {
-    renderProResultMatrix(reading);
+  if (isFullPro || hasShadowTrial || hasElementsTrial) {
+    renderProResultMatrix(reading, {
+      showShadow: isFullPro || hasShadowTrial,
+      showElements: isFullPro || hasElementsTrial,
+    });
   } else {
     document.getElementById('pro-analysis-container')?.classList.add('hidden');
+    const lastCardName = reading.drawn[reading.drawn.length - 1]?.card?.name || 'расклада';
     const teaser = document.createElement('div');
     teaser.id = 'pro-teaser-banner';
-    teaser.className = 'pro-teaser-banner';
+    teaser.className = 'pro-locked-grid';
     teaser.innerHTML = `
-      <div class="pro-teaser-icon">⚡</div>
-      <div class="pro-teaser-info">
-        <div class="pro-teaser-head">Хотите увидеть скрытый пласт расклада?</div>
-        <div class="pro-teaser-sub">Баланс 4 стихий · Теневая карта (Дно колоды) · Квинтэссенция расклада</div>
+      <div class="pro-locked-tile" data-open-plans="shadow">
+        <div class="pro-locked-tile-left">
+          <span class="pro-locked-ico">🌑</span>
+          <div>
+            <div class="pro-locked-title">Теневая карта (Дно колоды)</div>
+            <div class="pro-locked-hint">Скрытый мотив позади карты «${escapeHtml(lastCardName)}», о котором обычно молчат</div>
+          </div>
+        </div>
+        <span class="pro-locked-badge">🔒 PRO</span>
       </div>
-      <button type="button" class="btn-teaser-unlock" id="btn-teaser-unlock">Включить PRO</button>
+      <div class="pro-locked-tile" data-open-plans="elements">
+        <div class="pro-locked-tile-left">
+          <span class="pro-locked-ico">⚖️</span>
+          <div>
+            <div class="pro-locked-title">Баланс 4 стихий и Квинтэссенция</div>
+            <div class="pro-locked-hint">Чего не хватает в раскладе: конкретных действий, расчёта или ресурсов</div>
+          </div>
+        </div>
+        <span class="pro-locked-badge">🔒 PRO</span>
+      </div>
     `;
     document.getElementById('synthesis-card').after(teaser);
-    teaser.querySelector('#btn-teaser-unlock')?.addEventListener('click', () => {
-      state.isProMode = true;
-      localStorage.setItem('klim_tarot_pro_mode', 'true');
-      haptic('success');
-      updateProModeUI();
-      sound.playShuffle();
-      teaser.remove();
-      showToast('⚡ Экспертный режим (PRO) активирован!');
+    teaser.querySelectorAll('[data-open-plans]').forEach((tile) => {
+      tile.addEventListener('click', () => {
+        sound.playTap();
+        haptic('light');
+        navigateTo('plans');
+      });
     });
   }
 
@@ -2321,10 +2515,17 @@ function updateProDaysUI() {
   updateProModeUI();
 }
 
-function renderProResultMatrix(reading) {
+function renderProResultMatrix(reading, perms = null) {
   const container = document.getElementById('pro-analysis-container');
   if (!container || !reading || !reading.drawn) return;
   container.classList.remove('hidden');
+
+  const allowEl = perms ? perms.showElements : true;
+  const allowShadow = perms ? perms.showShadow : true;
+  container.querySelector('.pro-card-elements')?.classList.toggle('hidden', !allowEl);
+  container.querySelector('.pro-card-quint')?.classList.toggle('hidden', !allowEl);
+  container.querySelector('.pro-card-shadow')?.classList.toggle('hidden', !allowShadow);
+  container.querySelector('.pro-card-client')?.classList.toggle('hidden', !allowEl && !allowShadow);
 
   // 1. Стихийный баланс (Золотая Заря)
   let fire = 0, water = 0, air = 0, earth = 0, spirit = 0;
@@ -2544,7 +2745,46 @@ function triggerOracle() {
 }
 
 async function revealOracleCard() {
-  const [{ card, reversed }] = drawRandomCards(1);
+  if (state.oracleBusy) return;
+  state.oracleBusy = true;
+  const question = document.getElementById('oracle-question-input')?.value?.trim() || '';
+
+  let card = null;
+  let reversed = false;
+  let serverVerdict = null;
+  let readingId = 0;
+
+  try {
+    const apiRes = await api.apiAskOracle({ question });
+    if (apiRes && apiRes.card) {
+      card = apiRes.card;
+      reversed = Boolean(apiRes.reversed);
+      serverVerdict = apiRes.verdict || null;
+      readingId = apiRes.readingId || 0;
+      if (apiRes.cooldownsMs) {
+        Object.entries(apiRes.cooldownsMs).forEach(([k, ms]) => {
+          state.cooldownUntil[k] = Date.now() + Number(ms || 0);
+        });
+      }
+    }
+  } catch (err) {
+    if (err?.status === 429 && err?.data?.status === 'cooldown') {
+      state.oracleBusy = false;
+      const remMs = Number(err.data.remainingMs || 60000);
+      state.cooldownUntil.oracle = Date.now() + remMs;
+      showCooldownModal('oracle', remMs);
+      return;
+    }
+  } finally {
+    state.oracleBusy = false;
+  }
+
+  if (!card) {
+    const local = drawRandomCards(1)[0];
+    card = local.card;
+    reversed = local.reversed;
+  }
+
   state.currentOracleCard = card;
   state.currentOracleReversed = reversed;
   let weight = card.yes_weight || 0;
@@ -2559,14 +2799,24 @@ async function revealOracleCard() {
     ]);
   }
 
-  const verdict = weight > 0 ? 'ДА' : weight < 0 ? 'НЕТ' : 'ВОЗМОЖНО';
-  const verdictClass = weight > 0 ? 'verdict-yes' : weight < 0 ? 'verdict-no' : 'verdict-maybe';
-  const energyNote =
+  const verdict = serverVerdict?.verdict || (weight > 0 ? 'ДА' : weight < 0 ? 'НЕТ' : 'ВОЗМОЖНО');
+  const verdictClass = serverVerdict?.verdictClass || (weight > 0 ? 'verdict-yes' : weight < 0 ? 'verdict-no' : 'verdict-maybe');
+  const energyNote = serverVerdict?.energy || (
     weight > 0
-      ? 'Карта несёт открытую, поддерживающую энергию — путь открыт.'
+      ? 'Перевес в пользу «ДА», но результат требует проверки деталей и расчёта.'
       : weight < 0
-      ? 'Карта предупреждает о препятствии или неверном моменте.'
-      : 'Исход не предопределён — многое зависит от вашего следующего шага.';
+      ? 'Перевес в пользу «НЕТ»: при текущих вводных риск потерь или тупика слишком высок.'
+      : 'Исход не предопределён — всё решит ваш следующий конкретный шаг.'
+  );
+
+  saveReadingToHistory({
+    id: readingId || Date.now(),
+    spreadKey: 'oracle',
+    spreadName: 'Оракул Да / Нет',
+    question,
+    cards: [{ id: card.id, reversed }],
+    synthesis: { verdict, energy: energyNote },
+  });
 
   const front = document.getElementById('oracle-front');
   front.innerHTML = `
@@ -2582,11 +2832,12 @@ async function revealOracleCard() {
   `;
 
   state.oracleFlipped = true;
-  document.getElementById('oracle-card-3d').classList.add('flipped');
+  const stageEl = document.getElementById('oracle-card-3d');
+  stageEl.classList.add('flipped');
+  spawnSparkles(stageEl, 14);
   sound.playOracleReveal(weight);
   haptic(weight > 0 ? 'success' : weight < 0 ? 'warning' : 'medium');
 
-  const question = document.getElementById('oracle-question-input').value.trim();
   const panel = document.getElementById('oracle-verdict-panel');
   panel.innerHTML = `
     ${question ? `<div class="result-question-quote" style="margin:0 0 12px;">«${escapeHtml(question)}»</div>` : ''}
@@ -2836,63 +3087,160 @@ function openCardModal(card, reversed = false) {
 
 /* ── HISTORY VIEW ────────────────────────────────────────────── */
 
+async function saveOutcomeMark(entry, outcome, note = null) {
+  sound.playTap();
+  haptic('light');
+  const nextNote = note !== null ? note : (entry.note || '');
+  entry.outcome = outcome;
+  entry.note = nextNote;
+
+  try {
+    const raw = JSON.parse(localStorage.getItem('klim_tarot_history') || '[]');
+    const found = raw.find((r) => String(r.id) === String(entry.id));
+    if (found) {
+      found.outcome = outcome;
+      found.note = nextNote;
+      localStorage.setItem('klim_tarot_history', JSON.stringify(raw));
+    }
+  } catch (_) {}
+
+  if (Array.isArray(state.serverHistory)) {
+    const sItem = state.serverHistory.find((r) => String(r.id) === String(entry.id));
+    if (sItem) {
+      sItem.outcome = outcome;
+      sItem.note = nextNote;
+    }
+  }
+
+  try {
+    await api.apiUpdateHistoryNote(entry.id, outcome, nextNote);
+  } catch (_) {}
+
+  renderHistory();
+}
+
 function renderHistory() {
-  const list = loadHistory();
+  const fullList = loadHistory();
+  const filter = state.historyFilter || 'all';
+  const filtered = filter === 'all'
+    ? fullList
+    : fullList.filter((it) => it.outcome === filter);
+
+  document.querySelectorAll('#history-filter-tabs [data-hist-filter]').forEach((t) => {
+    t.classList.toggle('active', t.dataset.histFilter === filter);
+  });
+
+  const lockedBanner = document.getElementById('history-locked-banner');
+  if (lockedBanner) {
+    const locked = (!hasProAccess() && (state.historyLocked || 0) > 0) ? state.historyLocked : 0;
+    if (locked > 0) {
+      lockedBanner.classList.remove('hidden');
+      lockedBanner.innerHTML = `
+        <p>🔒 В бесплатном доступе видны <strong>последние 5 раскладов</strong>. В архиве скрыто ещё <strong>${locked}</strong> записей дневника.</p>
+        <button type="button" class="btn-glass-secondary" id="btn-unlock-history-pro">⚡ Открыть весь архив в PRO</button>
+      `;
+      document.getElementById('btn-unlock-history-pro')?.addEventListener('click', () => {
+        sound.playTap();
+        navigateTo('plans');
+      });
+    } else {
+      lockedBanner.classList.add('hidden');
+      lockedBanner.innerHTML = '';
+    }
+  }
+
   const containers = [
-    { container: document.getElementById('history-list'), clearBtn: document.getElementById('btn-clear-history') },
-    { container: document.getElementById('profile-history-list'), clearBtn: document.getElementById('btn-profile-clear-history') },
+    { container: document.getElementById('history-list'), clearBtn: document.getElementById('btn-clear-history'), isMain: true },
+    { container: document.getElementById('profile-history-list'), clearBtn: document.getElementById('btn-profile-clear-history'), isMain: false },
   ];
 
-  containers.forEach(({ container, clearBtn }) => {
+  containers.forEach(({ container, clearBtn, isMain }) => {
     if (!container) return;
-    if (clearBtn) clearBtn.classList.toggle('hidden', list.length === 0);
+    if (clearBtn) clearBtn.classList.toggle('hidden', fullList.length === 0);
 
-    if (list.length === 0) {
-      container.innerHTML = `<div class="empty-state">Вы ещё не делали раскладов в Mini App.<br/>Откройте свой первый аркан ✨</div>`;
+    const viewList = isMain ? filtered : fullList.slice(0, 5);
+    if (viewList.length === 0) {
+      container.innerHTML = fullList.length > 0
+        ? `<div class="empty-state">Нет раскладов с выбранным статусом проверки.</div>`
+        : `<div class="empty-state">Вы ещё не делали раскладов.<br/>Откройте свой первый аркан ✨</div>`;
       return;
     }
 
     container.innerHTML = '';
-    list.forEach((entry) => {
+    viewList.forEach((entry) => {
       const cardNames = (entry.cards || [])
         .map((item) => {
-          const c = ALL_CARDS.find((x) => x.id === item.id);
+          const cid = item.card?.id || item.id;
+          const c = ALL_CARDS.find((x) => x.id === cid) || item.card;
           return c ? `${c.name}${item.reversed ? ' (🔄)' : ''}` : '';
         })
         .filter(Boolean);
 
-      const btn = document.createElement('button');
-      btn.className = 'history-item';
-      btn.innerHTML = `
+      const cardWrap = document.createElement('div');
+      cardWrap.className = 'history-item';
+      cardWrap.innerHTML = `
         <div class="history-top">
           <span class="history-title">${entry.friendName ? `🎁 Для ${escapeHtml(entry.friendName)}: ` : ''}${escapeHtml(entry.spreadName)}</span>
           <span class="history-time">${escapeHtml(entry.time)}</span>
         </div>
         ${entry.question ? `<div style="font-size:12px;color:var(--text-muted);font-style:italic;">«${escapeHtml(entry.question)}»</div>` : ''}
         <div class="history-cards">${escapeHtml(cardNames.slice(0, 4).join(' · '))}${cardNames.length > 4 ? ` +${cardNames.length - 4}` : ''}</div>
+        ${entry.note ? `<div class="diary-note-preview">📝 ${escapeHtml(entry.note)}</div>` : ''}
+        ${isMain ? `
+          <div class="diary-outcome-row">
+            <button type="button" class="outcome-pill ${entry.outcome === 'hit' ? 'active' : ''}" data-outcome="hit">✅ Сбылось</button>
+            <button type="button" class="outcome-pill ${entry.outcome === 'partial' ? 'active' : ''}" data-outcome="partial">⚡ Частично</button>
+            <button type="button" class="outcome-pill ${entry.outcome === 'miss' ? 'active' : ''}" data-outcome="miss">❌ Мимо</button>
+            <button type="button" class="outcome-pill" data-outcome="note">📝 Заметка</button>
+          </div>
+        ` : ''}
       `;
-      btn.addEventListener('click', () => {
+
+      cardWrap.addEventListener('click', (e) => {
+        if (e.target.closest('.diary-outcome-row')) return;
         const spread = SPREADS.find((s) => s.key === entry.spreadKey);
         const drawn = (entry.cards || [])
           .map((it) => {
-            const c = ALL_CARDS.find((x) => x.id === it.id);
-            return c ? { card: c, reversed: it.reversed } : null;
+            const cid = it.card?.id || it.id;
+            const c = ALL_CARDS.find((x) => x.id === cid) || it.card;
+            return c ? { card: c, reversed: Boolean(it.reversed) } : null;
           })
           .filter(Boolean);
         if (drawn.length === 0) return;
 
         renderReadingResult({
+          id: entry.id,
           spreadKey: entry.spreadKey,
           spreadName: entry.spreadName,
           spreadDesc: spread ? spread.desc : entry.time,
           positions: spread ? spread.positions : drawn.map((_, i) => `Карта ${i + 1}`),
           drawn,
+          synthesis: entry.synthesis || null,
           friendName: entry.friendName || null,
           question: entry.question || '',
         });
         navigateTo('result');
       });
-      container.appendChild(btn);
+
+      if (isMain) {
+        cardWrap.querySelectorAll('.outcome-pill').forEach((pill) => {
+          pill.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const act = pill.dataset.outcome;
+            if (act === 'note') {
+              const typed = window.prompt('Заметка к раскладу (что произошло на самом деле):', entry.note || '');
+              if (typed !== null) {
+                saveOutcomeMark(entry, entry.outcome || '', typed.trim());
+              }
+            } else {
+              const nextOut = entry.outcome === act ? '' : act;
+              saveOutcomeMark(entry, nextOut);
+            }
+          });
+        });
+      }
+
+      container.appendChild(cardWrap);
     });
   });
 }
@@ -2910,38 +3258,16 @@ function escapeHtml(str = '') {
    ════════════════════════════════════════════════════════════════ */
 
 const HERO_MYSTIC_PHRASES = [
-  "Космическая интуиция в современном ритме",
-  "Вселенная уже знает ответ — доверься потоку",
-  "Слушай не голос сомнений, а шёпот интуиции",
-  "Звёзды подсказывают путь, но выбор за тобой",
+  "Космическая эстетика и трезвый разбор ситуаций",
+  "Арканы не обещают чуда — они вскрывают суть вещей",
+  "Слушай не голос сомнений, а проверяй факты за эмоциями",
+  "Карты показывают риски и развилки — решение за тобой",
   "В тишине колоды рождается кристальная ясность",
-  "Случайных карт не бывает — есть своевременные",
-  "Архетипы говорят на тайном языке твоей души",
-  "То, что ты ищешь, уже направляется к тебе",
-  "Сделай глубокий вдох — ответы уже внутри",
-  "Энергия дня раскрывается тем, кто готов слышать",
-  "Зеркало твоего подсознания в 78 древних арканах",
-  "Каждая карта — это ключ к скрытой двери возможностей",
-  "Мудрость веков в ритме современного дня",
-  "Отпусти суету — соединись со своим истинным центром",
-  "Твой внутренний компас точнее любых внешних советов",
-  "Свет Луны освещает скрытое, Солнце являет истину",
-  "Взгляни на вопрос с высоты небесного горизонта",
-  "Позволь картам проявить то, что скрыто от глаз",
-  "Сила момента — в твоём осознанном выборе",
-  "Космос говорит с тобой через сакральные символы",
-  "Нити судьбы плетутся из твоих сегодняшних мыслей",
-  "Каждый аркан — зеркало твоей скрытой силы",
-  "Гармония стихий приносит ясность в любой тупик",
-  "Прислушайся к тишине: там звучит твоя правда",
-  "Энергия следует за фокусом твоего внимания",
-  "Расклад не диктует судьбу — он освещает развилки",
-  "Там, где кончаются сомнения, начинается магия действия",
-  "Древняя мудрость Таро — твой верный навигатор",
-  "Сегодняшний день полон знаков — будь внимателен",
-  "Ты стоишь на пороге важного инсайта — откройся ему",
-  "Все стихии мира сходятся в точке твоего присутствия",
-  "Твоё будущее создаётся прямо сейчас"
+  "78 архетипов как зеркало реальных мотивов и последствий",
+  "Отдели желаемое от действительного до того, как сделаешь шаг",
+  "Где лежит слепая зона — туда и бьёт главный аркан",
+  "Честная диагностика вопроса без лишней лести",
+  "Спокойный анализ решений в работе, деньгах и союзах",
 ];
 
 function randomizeHeroSubtitle() {
@@ -3039,20 +3365,9 @@ function bindEvents() {
   const toggleProHandler = () => {
     if (!hasProAccess()) {
       haptic('warning');
-      const entered = window.prompt('🔒 Режим PRO доступен по подписке.\nЕсли у вас есть промокод или ключ от владельца, введите его:');
-      if (entered && ['KLIM', 'KLIMPRO', 'TAROT', 'VIP', 'LOVE', 'TAROTPRO'].includes(entered.trim().toUpperCase())) {
-        try {
-          localStorage.setItem('klim_tarot_pro_granted', 'true');
-          localStorage.setItem('klim_tarot_pro_mode', 'true');
-        } catch (e) {}
-        state.isProMode = true;
-        haptic('success');
-        updateProModeUI();
-        sound.playShuffle();
-        showToast('🎉 Доступ активирован! Экспертный режим PRO разблокирован навсегда!');
-        return;
-      }
-      showToast('🔒 Режим PRO закрыт. Доступ открывается по подписке или владельцем бота!');
+      sound.playTap();
+      showToast('⚡ Полный режим PRO доступен по подписке или за Осколки Судьбы');
+      navigateTo('plans');
       return;
     }
     state.isProMode = !state.isProMode;
@@ -3061,9 +3376,9 @@ function bindEvents() {
     updateProModeUI();
     if (state.isProMode) {
       sound.playShuffle();
-      showToast('⚡ Экспертный режим (PRO) включён: открыты стихии, дно колоды, квинт и своя тема');
+      showToast('⚡ Экспертный режим (PRO) включён: открыты стихии, дно колоды и полный дневник');
     } else {
-      showToast('🔮 Включён базовый режим для новичков');
+      showToast('🔮 Включён базовый режим');
     }
   };
   document.getElementById('btn-pro-toggle')?.addEventListener('click', toggleProHandler);
@@ -3115,18 +3430,30 @@ function bindEvents() {
     renderDictGrid();
   });
 
-  // History clear
+  // History clear & filters
+  document.querySelectorAll('#history-filter-tabs [data-hist-filter]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      sound.playTap();
+      state.historyFilter = tab.dataset.histFilter || 'all';
+      renderHistory();
+    });
+  });
+
   document.getElementById('btn-clear-history')?.addEventListener('click', () => {
     localStorage.removeItem('klim_tarot_history');
+    state.serverHistory = [];
+    state.historyTotal = 0;
+    state.historyLocked = 0;
+    api.apiClearHistory().catch(() => {});
     updateHistoryCounter();
     renderHistory();
     showToast('История очищена');
   });
 
-  // Share reading
+  // Share reading -> Opens Stories Card Generator (with image & text export)
   document.getElementById('btn-share-reading')?.addEventListener('click', () => {
     if (!state.lastReading) return;
-    shareContentWithPromo(formatReadingAsPlainText(state.lastReading));
+    openShareCardModal(state.lastReading);
   });
 
   // Send reading back to bot chat
@@ -3152,11 +3479,55 @@ function bindEvents() {
     }
   });
 
-  // Modal close
+  // Modal close + Escape keyboard shortcut across all dialogs
   const modal = document.getElementById('card-modal');
-  document.getElementById('btn-close-modal').addEventListener('click', () => modal.classList.add('hidden'));
-  modal.addEventListener('click', (e) => {
+  document.getElementById('btn-close-modal')?.addEventListener('click', () => modal.classList.add('hidden'));
+  modal?.addEventListener('click', (e) => {
     if (e.target === modal) modal.classList.add('hidden');
+  });
+
+  const shareModal = document.getElementById('share-card-modal');
+  document.getElementById('btn-close-share-modal')?.addEventListener('click', () => shareModal?.classList.add('hidden'));
+  shareModal?.addEventListener('click', (e) => {
+    if (e.target === shareModal) shareModal.classList.add('hidden');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    ['payment-checkout-modal', 'share-card-modal', 'fortune-modal', 'gift-modal', 'card-modal'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+      }
+    });
+  });
+
+  // Compatibility context + date auto-zodiac listeners
+  document.querySelectorAll('#compat-context-row [data-compat-ctx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playTap();
+      haptic('light');
+      state.compatContext = btn.dataset.compatCtx || 'love';
+      document.querySelectorAll('#compat-context-row [data-compat-ctx]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+    });
+  });
+
+  document.getElementById('compat-date-a')?.addEventListener('change', (e) => {
+    const zIdx = getZodiacIdxByDate(e.target.value);
+    if (zIdx !== null && ZODIAC_SIGNS[zIdx]) {
+      state.compatSignA = ZODIAC_SIGNS[zIdx].id;
+      renderZodiacPickers();
+    }
+  });
+
+  document.getElementById('compat-date-b')?.addEventListener('change', (e) => {
+    const zIdx = getZodiacIdxByDate(e.target.value);
+    if (zIdx !== null && ZODIAC_SIGNS[zIdx]) {
+      state.compatSignB = ZODIAC_SIGNS[zIdx].id;
+      renderZodiacPickers();
+    }
   });
 
   // Psychology anti-stress breathing toggle
@@ -3260,8 +3631,8 @@ function openSettingsModal() {
 
     <div class="settings-block">
       <div class="settings-row-head">
-        <span class="settings-label">Громкость музыки</span>
-        <span class="settings-val" id="settings-vol-label">${sound.enabled ? sound.volumePercent : 0}%</span>
+        <span class="settings-label">Фоновая музыка (не мешает плееру)</span>
+        <span class="settings-val" id="settings-vol-label">${sound.bgmEnabled ? `${sound.volumePercent}%` : 'Выкл'}</span>
       </div>
       <input
         type="range"
@@ -3270,11 +3641,11 @@ function openSettingsModal() {
         min="0"
         max="100"
         step="1"
-        value="${sound.enabled ? sound.volumePercent : 0}"
+        value="${sound.bgmEnabled ? sound.volumePercent : 0}"
       />
 
       <div class="settings-row-head" style="margin-top:14px;">
-        <span class="settings-label">Громкость эффектов</span>
+        <span class="settings-label">Громкость эффектов (тапы, карты)</span>
         <span class="settings-val" id="settings-sfx-label">${sound.enabled ? sound.sfxVolumePercent : 0}%</span>
       </div>
       <input
@@ -3287,9 +3658,12 @@ function openSettingsModal() {
         value="${sound.enabled ? sound.sfxVolumePercent : 0}"
       />
 
-      <div class="settings-audio-btns" style="margin-top:14px;">
-        <button class="btn-glass-secondary" id="settings-sound-toggle" style="width:100%;">
-          ${sound.enabled ? 'Выключить все звуки' : 'Включить звук'}
+      <div class="settings-audio-btns" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn-glass-secondary" id="settings-bgm-toggle">
+          ${sound.bgmEnabled ? '🔇 Выкл музыку' : '🎵 Вкл музыку'}
+        </button>
+        <button class="btn-glass-secondary" id="settings-sound-toggle">
+          ${sound.enabled ? 'Выключить звуки' : 'Включить звуки'}
         </button>
       </div>
     </div>
@@ -3308,7 +3682,6 @@ function openSettingsModal() {
       </button>
     </div>
 
-    <!-- Фирменный знак автора в настройках -->
     <div class="settings-brand-block">
       <img src="./assets/klim-logo.png" alt="KLIM" class="settings-brand-logo" />
       <div class="settings-brand-info">
@@ -3323,11 +3696,12 @@ function openSettingsModal() {
   const sfxSlider = document.getElementById('settings-sfx-slider');
   const sfxLabel = document.getElementById('settings-sfx-label');
   const toggleBtn = document.getElementById('settings-sound-toggle');
+  const bgmBtn = document.getElementById('settings-bgm-toggle');
 
   slider?.addEventListener('input', (e) => {
     const pct = sound.setVolumePercent(e.target.value);
-    if (volLabel) volLabel.textContent = `${pct}%`;
-    if (toggleBtn) toggleBtn.textContent = (pct > 0 || sound.sfxVolumePercent > 0) ? 'Выключить все звуки' : 'Включить звук';
+    if (volLabel) volLabel.textContent = pct > 0 ? `${pct}%` : 'Выкл';
+    if (bgmBtn) bgmBtn.textContent = pct > 0 ? '🔇 Выкл музыку' : '🎵 Вкл музыку';
     updateSoundIcon();
   });
 
@@ -3337,16 +3711,24 @@ function openSettingsModal() {
     sound.playTap();
   });
 
+  bgmBtn?.addEventListener('click', () => {
+    const on = sound.toggleBgm();
+    if (slider) slider.value = String(on ? sound.volumePercent : 0);
+    if (volLabel) volLabel.textContent = on ? `${sound.volumePercent}%` : 'Выкл';
+    bgmBtn.textContent = on ? '🔇 Выкл музыку' : '🎵 Вкл музыку';
+    updateSoundIcon();
+  });
+
   toggleBtn?.addEventListener('click', () => {
     const on = sound.toggle();
     updateSoundIcon();
-    const shownMusic = on ? sound.volumePercent : 0;
+    const shownMusic = (on && sound.bgmEnabled) ? sound.volumePercent : 0;
     const shownSfx = on ? sound.sfxVolumePercent : 0;
     if (slider) slider.value = String(shownMusic);
-    if (volLabel) volLabel.textContent = `${shownMusic}%`;
+    if (volLabel) volLabel.textContent = shownMusic > 0 ? `${shownMusic}%` : 'Выкл';
     if (sfxSlider) sfxSlider.value = String(shownSfx);
     if (sfxLabel) sfxLabel.textContent = `${shownSfx}%`;
-    toggleBtn.textContent = on ? 'Выключить все звуки' : 'Включить звук';
+    toggleBtn.textContent = on ? 'Выключить звуки' : 'Включить звуки';
   });
 
   document.getElementById('btn-contact-admin')?.addEventListener('click', () => {
@@ -3560,7 +3942,221 @@ function openPsychGuideModal(guide) {
   document.getElementById('card-modal').classList.remove('hidden');
 }
 
-/* ── ZODIAC COMPATIBILITY ────────────────────────────────────── */
+/* ── STORIES / SHARE CARD GENERATOR (1080x1920) ───────────────── */
+
+async function renderStoriesCanvas(data) {
+  const canvas = document.getElementById('share-card-canvas');
+  if (!canvas || !data) return null;
+  const ctx = canvas.getContext('2d');
+  const W = 1080, H = 1920;
+
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, '#070614');
+  bg.addColorStop(0.45, '#150f36');
+  bg.addColorStop(1, '#09071a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(W / 2, 560, 40, W / 2, 560, 520);
+  glow.addColorStop(0, 'rgba(245, 201, 105, 0.22)');
+  glow.addColorStop(1, 'rgba(245, 201, 105, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(255, 251, 235, 0.55)';
+  for (let i = 0; i < 65; i++) {
+    const x = ((i * 197 + 41) % (W - 60)) + 30;
+    const y = ((i * 313 + 79) % (H - 120)) + 60;
+    const r = (i % 3) + 1;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = 'rgba(245, 201, 105, 0.45)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(42, 42, W - 84, H - 84);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fde68a';
+  ctx.font = '700 34px "Manrope", sans-serif';
+  ctx.fillText('✦  KLIM TAROT  ✦', W / 2, 130);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 58px "Cormorant Garamond", serif';
+  const titleLines = wrapCanvasText(ctx, data.title || 'Расклад Таро', W - 150, 2);
+  titleLines.forEach((ln, i) => ctx.fillText(ln, W / 2, 225 + i * 68));
+
+  if (data.subtitle) {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'italic 32px "Manrope", sans-serif';
+    wrapCanvasText(ctx, data.subtitle, W - 180, 2).forEach((ln, i) => {
+      ctx.fillText(ln, W / 2, 370 + i * 42);
+    });
+  }
+
+  const cards = (data.cards || []).slice(0, 3);
+  const count = cards.length;
+  const cw = count === 1 ? 360 : count === 2 ? 320 : 276;
+  const ch = Math.round(cw * 1.66);
+  const gap = 34;
+  const totalW = count * cw + Math.max(0, count - 1) * gap;
+  const startX = (W - totalW) / 2;
+  const startY = 470;
+
+  const loadImg = (src) => new Promise((resolve) => {
+    if (!src) return resolve(null);
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => resolve(im);
+    im.onerror = () => resolve(null);
+    im.src = src;
+  });
+
+  const imgs = await Promise.all(cards.map((c) => loadImg(c.card?.img)));
+  cards.forEach((item, idx) => {
+    const x = startX + idx * (cw + gap);
+    const y = startY;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 201, 105, 0.72)';
+    ctx.lineWidth = 4;
+    ctx.fillStyle = '#141132';
+    ctx.fillRect(x, y, cw, ch);
+    ctx.strokeRect(x, y, cw, ch);
+
+    const im = imgs[idx];
+    if (im) {
+      ctx.save();
+      ctx.translate(x + cw / 2, y + ch / 2);
+      if (item.reversed) ctx.rotate(Math.PI);
+      ctx.drawImage(im, -cw / 2 + 4, -ch / 2 + 4, cw - 8, ch - 8);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '700 24px "Manrope", sans-serif';
+    ctx.fillText(
+      `${item.card?.name || ''}${item.reversed ? ' (🔄)' : ''}`,
+      x + cw / 2,
+      y + ch + 40
+    );
+  });
+
+  const boxY = startY + ch + 100;
+  ctx.fillStyle = 'rgba(15, 13, 36, 0.88)';
+  ctx.strokeStyle = 'rgba(245, 201, 105, 0.35)';
+  ctx.lineWidth = 3;
+  ctx.fillRect(88, boxY, W - 176, 460);
+  ctx.strokeRect(88, boxY, W - 176, 460);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#f5c969';
+  ctx.font = '800 26px "Manrope", sans-serif';
+  ctx.fillText('КЛЮЧЕВОЙ РАЗБОР', 132, boxY + 58);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '500 32px "Manrope", sans-serif';
+  const bodyLines = wrapCanvasText(ctx, data.summary || '', W - 264, 8);
+  bodyLines.forEach((ln, i) => ctx.fillText(ln, 132, boxY + 116 + i * 44));
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f5c969';
+  ctx.font = '800 34px "Manrope", sans-serif';
+  ctx.fillText('@MysticalTarotKlimBot', W / 2, H - 150);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '500 24px "Manrope", sans-serif';
+  ctx.fillText('Открой свой расклад, карту дня и совместимость в Telegram', W / 2, H - 102);
+
+  return canvas;
+}
+
+function wrapCanvasText(ctx, text, maxW, maxLines = 6) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line);
+      line = w;
+      if (lines.length >= maxLines) break;
+    } else {
+      line = test;
+    }
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  if (lines.length === maxLines && words.length > 0) {
+    lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, '…');
+  }
+  return lines;
+}
+
+async function openShareCardModal(reading) {
+  const modal = document.getElementById('share-card-modal');
+  if (!modal || !reading) return;
+  sound.playTap();
+  haptic('light');
+
+  const syn = (reading.synthesis && typeof reading.synthesis === 'object' && reading.synthesis.intro)
+    ? reading.synthesis
+    : buildSynthesis(reading.spreadName, reading.positions, reading.drawn, reading.question || '');
+
+  const payload = {
+    title: reading.spreadName,
+    subtitle: reading.question ? `«${reading.question}»` : (reading.spreadDesc || ''),
+    cards: reading.drawn || [],
+    summary: `${syn.keyAdvice || ''}\n${syn.intro || ''}`.trim(),
+    plainText: formatReadingAsPlainText(reading),
+  };
+
+  modal.classList.remove('hidden');
+  const canvas = await renderStoriesCanvas(payload);
+
+  const btnNative = document.getElementById('btn-share-image-native');
+  const btnDownload = document.getElementById('btn-share-download');
+  const btnText = document.getElementById('btn-share-text-only');
+
+  if (btnNative) {
+    btnNative.onclick = async () => {
+      sound.playTap();
+      if (canvas && navigator.share && navigator.canShare) {
+        try {
+          const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+          const file = new File([blob], 'klim-tarot-reading.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: 'KLIM TAROT',
+              text: 'Мой расклад в @MysticalTarotKlimBot',
+            });
+            return;
+          }
+        } catch (_) {}
+      }
+      shareContentWithPromo(payload.plainText);
+    };
+  }
+
+  if (btnDownload) {
+    btnDownload.onclick = () => {
+      if (!canvas) return;
+      sound.playTap();
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `klim-tarot-${Date.now()}.png`;
+      a.click();
+      showToast('📥 Карточка сохранена для Stories');
+    };
+  }
+
+  if (btnText) {
+    btnText.onclick = () => shareContentWithPromo(payload.plainText);
+  }
+}
+
+/* ── ZODIAC + TAROT COMPATIBILITY ──────────────────────────────── */
 
 function renderZodiacPickers() {
   const renderGrid = (containerId, selectedId, onSelect) => {
@@ -3601,31 +4197,71 @@ function renderZodiacPickers() {
   });
 }
 
-function runCompatibilityCheck() {
+async function runCompatibilityCheck() {
+  const btn = document.getElementById('btn-calc-compat');
   const signA = ZODIAC_SIGNS.find((s) => s.id === state.compatSignA) || ZODIAC_SIGNS[0];
   const signB = ZODIAC_SIGNS.find((s) => s.id === state.compatSignB) || ZODIAC_SIGNS[4];
-  const res = calculateCompatibility(signA, signB);
-  const elA = ELEMENT_LABELS[signA.el];
-  const elB = ELEMENT_LABELS[signB.el];
-  const talisman = ALL_CARDS.find((c) => c.id === res.talismanId) || ALL_CARDS[0];
-  preloadCardImage(talisman);
-
-  sound.playCardFlip(true, false);
-  haptic(res.total >= 80 ? 'success' : 'medium');
-
-  const r = 34;
-  const circ = 2 * Math.PI * r;
-  const targetOffset = circ * (1 - res.total / 100);
+  const nameA = document.getElementById('compat-name-a')?.value?.trim() || '';
+  const dateA = document.getElementById('compat-date-a')?.value || '';
+  const nameB = document.getElementById('compat-name-b')?.value?.trim() || '';
+  const dateB = document.getElementById('compat-date-b')?.value || '';
+  const context = state.compatContext || 'love';
 
   const cardEl = document.getElementById('compat-result-card');
   if (!cardEl) return;
 
+  if (btn) btn.disabled = true;
+  cardEl.classList.remove('hidden');
+  cardEl.innerHTML = `<div class="skeleton-block" style="height:200px;"></div>`;
+
+  const drawn = drawRandomCards(3);
+  let res = null;
+  try {
+    const apiRes = await api.apiCompatAnalyze({
+      signA: signA.idx,
+      signB: signB.idx,
+      nameA,
+      dateA,
+      nameB,
+      dateB,
+      context,
+      clientCards: drawn.map((d) => ({ cardId: d.card.id, reversed: Boolean(d.reversed) })),
+    });
+    if (apiRes && apiRes.blocks) {
+      res = apiRes;
+    }
+  } catch (_) {}
+
+  if (!res) {
+    res = calculateAdvancedCompatibility({ signA, signB, nameA, dateA, nameB, dateB, context, cards: drawn });
+  }
+  if (btn) btn.disabled = false;
+
+  const cardsList = res.cards || drawn.map((d, i) => ({
+    position: ['Точки притяжения', 'Конфликт и риск', 'Истинные мотивы партнёра'][i],
+    card: d.card,
+    reversed: d.reversed,
+  }));
+  cardsList.forEach((it) => preloadCardImage(it.card));
+
+  sound.playCardFlip(true, false);
+  haptic(res.score >= 75 ? 'success' : 'medium');
+
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  const targetOffset = circ * (1 - (res.score || 50) / 100);
+  const pa = res.partnerA || { label: nameA || signA.name, sign: signA, arcanaNum: 1 };
+  const pb = res.partnerB || { label: nameB || signB.name, sign: signB, arcanaNum: 1 };
+  const elA = ELEMENT_LABELS[signA.el];
+  const elB = ELEMENT_LABELS[signB.el];
+  const blocks = res.blocks;
+
   cardEl.innerHTML = `
     <div class="compat-hero-row">
       <div class="compat-pair-info">
-        <div class="compat-pair-title">${signA.symbol} ${escapeHtml(signA.name)} × ${signB.symbol} ${escapeHtml(signB.name)}</div>
-        <div class="compat-pair-sub">${elA.icon} ${elA.name} + ${elB.icon} ${elB.name} · ${escapeHtml(res.tag)}</div>
-        <div class="compat-verdict">${escapeHtml(res.verdict)}</div>
+        <div class="compat-pair-title">${signA.symbol} ${escapeHtml(pa.label)} × ${signB.symbol} ${escapeHtml(pb.label)}</div>
+        <div class="compat-pair-sub">${elA.icon} ${elA.name} (Аркан ${pa.arcanaNum}) + ${elB.icon} ${elB.name} (Аркан ${pb.arcanaNum})</div>
+        <div class="compat-verdict">${escapeHtml(blocks.verdict.badge)}</div>
       </div>
       <div class="compat-gauge">
         <svg viewBox="0 0 82 82">
@@ -3640,64 +4276,72 @@ function runCompatibilityCheck() {
           <circle class="compat-gauge-fill" id="compat-gauge-arc" cx="41" cy="41" r="${r}"
             stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${circ.toFixed(1)}"/>
         </svg>
-        <div class="compat-gauge-val">${res.total}%</div>
+        <div class="compat-gauge-val">${res.score}%</div>
       </div>
     </div>
 
-    <div class="compat-bars">
-      ${[
-        { label: '❤️ Любовь и чувства', val: res.love },
-        { label: '💬 Общение и доверие', val: res.comm },
-        { label: '🏠 Быт и стабильность', val: res.home },
-        { label: '🔥 Страсть и химия', val: res.passion },
-      ]
-        .map(
-          (b) => `
-        <div class="compat-bar-row">
-          <div class="compat-bar-head"><span>${b.label}</span><span>${b.val}%</span></div>
-          <div class="compat-bar-track"><div class="compat-bar-fill" style="width:${b.val}%"></div></div>
-        </div>`
-        )
-        .join('')}
+    <div class="compat-cards-stage" id="compat-cards-stage">
+      ${cardsList.map((item, idx) => `
+        <div class="compat-tarot-mini ${item.reversed ? 'reversed' : ''}" data-compat-card-idx="${idx}">
+          <img src="${escapeHtml(item.card?.img || '')}" alt="${escapeHtml(item.card?.name || '')}" />
+          <div class="compat-tarot-pos">${escapeHtml(item.position)}</div>
+          <div class="compat-tarot-name">${escapeHtml(item.card?.name || '')}${item.reversed ? ' 🔄' : ''}</div>
+        </div>
+      `).join('')}
     </div>
 
-    <div class="compat-text-block">
-      <strong>✦ Сильные стороны союза</strong>
-      ${escapeHtml(res.strength)}
-    </div>
-    <div class="compat-text-block">
-      <strong>🌌 Астрологический аспект</strong>
-      ${escapeHtml(res.aspectNote)}
-    </div>
-    <div class="compat-text-block">
-      <strong>🧭 Совет психолога и Таро</strong>
-      ${escapeHtml(res.watchout)} ${escapeHtml(res.advice)}
-    </div>
-
-    <button class="compat-talisman" id="btn-compat-talisman">
-      <img src="${escapeHtml(talisman.img)}" alt="${escapeHtml(talisman.name)}" />
-      <div>
-        <div style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold-soft);">Карта-талисман пары</div>
-        <div style="font-size:16px;font-weight:700;color:#fff;margin-top:2px;">${escapeHtml(talisman.emoji)} ${escapeHtml(talisman.name)}</div>
-        <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Нажмите, чтобы открыть 3D-разбор аркана</div>
+    <div class="compat-block-list">
+      <div class="compat-block-item">
+        <div class="compat-block-head">
+          <span class="compat-block-title">${escapeHtml(blocks.attraction.title)}</span>
+          <span class="compat-block-tag">${escapeHtml(blocks.attraction.cardName || '')}</span>
+        </div>
+        <div class="compat-block-body">${escapeHtml(blocks.attraction.body)}</div>
       </div>
-    </button>
 
-    <div class="compat-actions">
-      <button class="btn-glass-secondary" id="btn-share-compat">Поделиться 💌</button>
-      <button class="btn-glass-secondary" id="btn-compat-love-spread">Расклад 💞</button>
+      <div class="compat-block-item is-risk">
+        <div class="compat-block-head">
+          <span class="compat-block-title">${escapeHtml(blocks.conflicts.title)}</span>
+          <span class="compat-block-tag">${escapeHtml(blocks.conflicts.cardName || '')}</span>
+        </div>
+        <div class="compat-block-body">${escapeHtml(blocks.conflicts.body)}</div>
+      </div>
+
+      <div class="compat-block-item">
+        <div class="compat-block-head">
+          <span class="compat-block-title">${escapeHtml(blocks.motives.title)}</span>
+          <span class="compat-block-tag">${escapeHtml(blocks.motives.cardName || '')}</span>
+        </div>
+        <div class="compat-block-body">${escapeHtml(blocks.motives.body)}</div>
+      </div>
+
+      <div class="compat-block-item is-verdict">
+        <div class="compat-block-head">
+          <span class="compat-block-title">${escapeHtml(blocks.verdict.title)}</span>
+          <span class="compat-block-tag">${escapeHtml(blocks.verdict.badge)}</span>
+        </div>
+        <div class="compat-block-body">${escapeHtml(blocks.verdict.body)}</div>
+        ${blocks.verdict.action ? `<div style="margin-top:8px;font-size:12.5px;color:var(--gold-soft);">🎯 Что делать: ${escapeHtml(blocks.verdict.action)}</div>` : ''}
+      </div>
+    </div>
+
+    <div class="compat-actions" style="margin-top:14px;">
+      <button class="btn-glass-secondary" id="btn-share-compat">Карточка союза 💌</button>
+      <button class="btn-glass-secondary" id="btn-compat-love-spread">Глубокий расклад 💞</button>
     </div>
   `;
 
-  cardEl.classList.remove('hidden');
+  spawnSparkles(cardEl, 10);
   requestAnimationFrame(() => {
     const arc = document.getElementById('compat-gauge-arc');
     if (arc) arc.style.strokeDashoffset = targetOffset.toFixed(1);
   });
 
-  document.getElementById('btn-compat-talisman')?.addEventListener('click', () => {
-    sound.playTap();
-    openCardModal(talisman, false);
+  cardEl.querySelectorAll('[data-compat-card-idx]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const it = cardsList[Number(el.dataset.compatCardIdx)];
+      if (it?.card) openCardModal(it.card, Boolean(it.reversed));
+    });
   });
 
   document.getElementById('btn-compat-love-spread')?.addEventListener('click', () => {
@@ -3706,15 +4350,20 @@ function runCompatibilityCheck() {
   });
 
   document.getElementById('btn-share-compat')?.addEventListener('click', () => {
-    const shareText =
-      `✨ Совместимость ${signA.symbol} ${signA.name} + ${signB.symbol} ${signB.name} — ${res.total}%!\n` +
-      `${res.verdict}\n` +
-      `❤️ Любовь: ${res.love}% · 💬 Доверие: ${res.comm}% · 🏠 Быт: ${res.home}% · 🔥 Страсть: ${res.passion}%\n` +
-      `🃏 Талисман пары: ${talisman.name}`;
-    shareContentWithPromo(
-      shareText,
-      '💘 А сколько % у вас? Проверь свою пару и карту дня бесплатно — гадания тут 👇\n🔮 KLIM TAROT · @MysticalTarotKlimBot'
-    );
+    const compatReading = {
+      spreadKey: 'compatibility',
+      spreadName: `Совместимость: ${pa.label} и ${pb.label}`,
+      spreadDesc: `${blocks.verdict.badge} · Индекс ${res.score}%`,
+      positions: cardsList.map((c) => c.position),
+      drawn: cardsList.map((c) => ({ card: c.card, reversed: Boolean(c.reversed) })),
+      synthesis: {
+        intro: blocks.attraction.body,
+        arc: blocks.conflicts.body,
+        keyAdvice: blocks.verdict.body,
+      },
+      question: `${signA.symbol} ${signA.name} + ${signB.symbol} ${signB.name} (${res.score}%)`,
+    };
+    openShareCardModal(compatReading);
   });
 
   cardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3732,11 +4381,11 @@ unlockMediaOnEntry();
 window.addEventListener('pointerdown', unlockMediaOnEntry, { once: true });
 window.addEventListener('touchstart', unlockMediaOnEntry, { once: true });
 
-// Ставим музыку на паузу, если пользователь свернул Telegram
+// Ставим музыку на паузу при сворачивании (и возобновляем только если пользователь сам её включил)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (sound.bgm && !sound.bgm.paused) sound.bgm.pause();
-  } else if (sound.enabled && sound.bgm) {
+  } else if (sound.enabled && sound.bgmEnabled && sound.bgm) {
     sound.bgm.play().catch(() => {});
   }
 });
@@ -3784,26 +4433,18 @@ window.addEventListener('wheel', (e) => {
 }, { passive: true });
 updateProModeUI();
 
-// 🎁 Проверка и показ приветственного подарка: 3 дня PRO (строго 1 раз для новых пользователей)
+// Показываем поздравление с триалом ТОЛЬКО когда сервер подтвердил trial=1 в URL запуска
 function checkAndShowWelcomeGift() {
   const giftModal = document.getElementById('gift-modal');
   if (!giftModal) return;
 
-  const alreadyClaimed = localStorage.getItem('klim_tarot_gift_claimed');
+  const alreadyShown = localStorage.getItem('klim_tarot_gift_claimed') === 'true';
   const params = new URLSearchParams(window.location.search);
-  const isProParam = params.get('pro') === '1';
+  const isTrialLaunch = params.get('trial') === '1';
 
-  // Если подарок уже забирали или у пользователя уже есть PRO-режим — окно не показываем
-  if (alreadyClaimed === 'true' || isProParam || state.isProMode) {
+  if (alreadyShown || !isTrialLaunch) {
     return;
   }
-
-  try {
-    localStorage.setItem('klim_tarot_pro_granted', 'true');
-    localStorage.setItem('klim_tarot_pro_mode', 'true');
-    state.isProMode = true;
-    updateProModeUI();
-  } catch (e) {}
 
   setTimeout(() => {
     giftModal.classList.remove('hidden');
@@ -4080,29 +4721,29 @@ function renderShardsUI() {
   }
 }
 
-function forgeShardsAction() {
+async function forgeShardsAction() {
   const cnt = getShardsCount();
-  if (cnt >= 5) {
-    setShardsCount(cnt - 5);
-    localStorage.setItem('klim_tarot_pro_granted', 'true');
-    localStorage.setItem('klim_tarot_pro_mode', 'true');
-    state.isProMode = true;
-    state.proDays = (state.proDays || 0) + 2;
-    if (state.proExpiresAt && state.proExpiresAt > Date.now()) {
-      state.proExpiresAt += 2 * 86400000;
-    } else {
-      state.proExpiresAt = Date.now() + 2 * 86400000;
+  if (cnt < 5) return;
+  try {
+    const res = await api.apiForgeShards();
+    if (res && res.status === 'ok') {
+      setShardsCount(Number(res.shards || 0));
+      state.serverProAccess = true;
+      state.isProMode = true;
+      localStorage.setItem('klim_tarot_pro_granted', 'true');
+      localStorage.setItem('klim_tarot_pro_mode', 'true');
+      updateProDaysUI();
+      renderShardsUI();
+      if (typeof updateProfileUI === 'function') updateProfileUI();
+      syncWithServer();
+      sound.playShuffle();
+      haptic('success');
+      showToast('🎉 5 осколков объединены! Вам начислено +2 дня режима PRO!');
+      return;
     }
-    CloudSync.set('klim_tarot_pro_days', state.proDays);
-    CloudSync.set('klim_tarot_pro_exp', state.proExpiresAt);
-    CloudSync.postProGrant(2);
-    api.apiForgeShards().catch(() => {});
-    updateProDaysUI();
-    renderShardsUI();
-    if (typeof updateProfileUI === 'function') updateProfileUI();
-    sound.playShuffle();
-    haptic('success');
-    showToast('🎉 5 осколков объединены! Вам начислено +2 дня режима PRO!');
+  } catch (err) {
+    showToast(err?.message || 'Нужно минимум 5 Осколков Судьбы.');
+    return;
   }
 }
 
@@ -4309,7 +4950,7 @@ function pickWinningSector() {
   return 1;
 }
 
-function spinWheel() {
+async function spinWheel() {
   if (wheelState.isSpinning || !checkWheelCooldown()) return;
   wheelState.isSpinning = true;
 
@@ -4319,15 +4960,30 @@ function spinWheel() {
   sound.playShuffle();
   haptic('medium');
 
-  const winningIndex = pickWinningSector();
+  let winningIndex = pickWinningSector();
+  let serverRes = null;
+  try {
+    const res = await api.apiSpinWheel();
+    if (res && typeof res.sectorIndex === 'number') {
+      winningIndex = res.sectorIndex;
+      serverRes = res;
+    }
+  } catch (err) {
+    if (err?.status === 429) {
+      wheelState.isSpinning = false;
+      const cdMs = Number(err.data?.wheelCooldownMs || 300000);
+      state.wheelCooldownUntil = Date.now() + cdMs;
+      checkWheelCooldown();
+      showToast('⏳ Колесо перезаряжается.');
+      return;
+    }
+  }
+
   const numSectors = WHEEL_SECTORS.length;
   const arc = (2 * Math.PI) / numSectors;
 
-  // Легкий джиттер внутри сектора
   const jitter = (Math.random() - 0.5) * (arc * 0.35);
   const totalRounds = 6 + Math.floor(Math.random() * 3);
-
-  // Выравнивание центра сектора под стрелку на 12 часах
   const curNorm = wheelState.currentAngle % (2 * Math.PI);
   let destOffset = (2 * Math.PI) - ((winningIndex + 0.5) * arc) + jitter;
   destOffset = ((destOffset % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
@@ -4336,10 +4992,10 @@ function spinWheel() {
   if (delta < 0) delta += 2 * Math.PI;
 
   const targetAngle = wheelState.currentAngle + totalRounds * 2 * Math.PI + delta;
-
   const duration = 4600;
   const startAngle = wheelState.currentAngle;
   const startTime = performance.now();
+  let lastSliceIdx = -1;
 
   function easeOutCubic(t) {
     return 1 - Math.pow(1 - t, 3);
@@ -4353,45 +5009,65 @@ function spinWheel() {
     wheelState.currentAngle = startAngle + (targetAngle - startAngle) * eased;
     drawWheel(wheelState.currentAngle);
 
+    const curSlice = Math.floor(wheelState.currentAngle / arc);
+    if (curSlice !== lastSliceIdx) {
+      lastSliceIdx = curSlice;
+      sound.playWheelTick();
+      haptic('selection');
+    }
+
     if (progress < 1) {
       requestAnimationFrame(frame);
     } else {
       wheelState.isSpinning = false;
       CloudSync.set('klim_tarot_wheel_last', String(Date.now()));
+      if (serverRes) {
+        if (typeof serverRes.wheelCooldownMs === 'number') {
+          state.wheelCooldownUntil = Date.now() + serverRes.wheelCooldownMs;
+        }
+        if (serverRes.bonuses) {
+          state.bonuses = serverRes.bonuses;
+        }
+        if (typeof serverRes.shards === 'number') {
+          setShardsCount(serverRes.shards);
+        }
+      }
       checkWheelCooldown();
-      applyWheelReward(WHEEL_SECTORS[winningIndex]);
+      const finalSector = serverRes?.sector || WHEEL_SECTORS[winningIndex];
+      applyWheelReward(finalSector, serverRes);
     }
   }
 
   requestAnimationFrame(frame);
 }
 
-function applyWheelReward(prize) {
+function applyWheelReward(prize, serverRes = null) {
   sound.playCardPick(0);
   haptic('success');
 
   if (prize.type === 'shard' || prize.type === 'jackpot') {
-    const cur = getShardsCount();
-    const nextVal = cur + prize.val;
+    const nextVal = serverRes && typeof serverRes.shards === 'number'
+      ? serverRes.shards
+      : getShardsCount() + (prize.val || 1);
     setShardsCount(nextVal);
-    if (prize.val >= 3) {
+    if ((prize.val || 0) >= 3) {
       showToast(`💎 СУПЕР-ДЖЕКПОТ: +${prize.val} Осколка Судьбы! (Всего: ${nextVal}/5)`);
     } else {
       showToast(`🔮 Вы выиграли: ${prize.label}! (Собрано: ${nextVal}/5)`);
     }
   } else if (prize.type === 'talisman') {
     localStorage.setItem('klim_tarot_item_talisman', String(Date.now() + 86400000));
-    showToast('🍀 Вы выиграли Талисман Удачи! Действует 24 часа. Добавлен в профиль');
+    showToast('🍀 Вы выиграли Талисман Удачи! Действует 24 часа.');
   } else if (prize.type === 'prediction' || prize.type === 'wisdom') {
     const pred = prize.prediction || pickRandomFortunePrediction();
     showFortuneCookieModal(pred);
   } else if (prize.type === 'feature_shadow') {
-    const exp = Date.now() + 1800000; // 30 минут
+    const exp = serverRes?.bonusUntilMs || (Date.now() + 1800000);
     localStorage.setItem('klim_tarot_item_shadow_exp', String(exp));
     localStorage.setItem('klim_tarot_item_shadow', 'true');
     showToast('🌑 Вы выиграли «Теневой Аркан» (Дно колоды) из режима PRO на 30 минут!');
   } else if (prize.type === 'feature_elements') {
-    const exp = Date.now() + 1800000; // 30 минут
+    const exp = serverRes?.bonusUntilMs || (Date.now() + 1800000);
     localStorage.setItem('klim_tarot_item_elements_exp', String(exp));
     localStorage.setItem('klim_tarot_item_elements', 'true');
     showToast('🌊 Вы выиграли «Баланс 4 стихий» из режима PRO на 30 минут!');
@@ -4464,19 +5140,22 @@ function renderLeaderboard() {
   const container = document.getElementById('leaderboard-list');
   if (!container) return;
 
+  const list = (Array.isArray(state.serverLeaderboard) && state.serverLeaderboard.length > 0)
+    ? state.serverLeaderboard
+    : MOCK_LEADERBOARD;
   const medals = ['🥇', '🥈', '🥉', '4', '5'];
-  container.innerHTML = MOCK_LEADERBOARD.map((item, idx) => `
+  container.innerHTML = list.map((item, idx) => `
     <div class="leaderboard-item rank-${idx + 1}">
       <div class="leaderboard-left">
         <span class="leaderboard-rank-badge">${medals[idx] || (idx + 1)}</span>
         <div class="leaderboard-info">
-          <strong>${item.name}</strong>
-          <span>${item.user} · ${item.badge}</span>
+          <strong>${escapeHtml(item.name)}</strong>
+          <span>${escapeHtml(item.user)} · ${escapeHtml(item.badge)}</span>
         </div>
       </div>
       <div class="leaderboard-right">
         <div class="leaderboard-invited">${item.count} друзей</div>
-        <div class="leaderboard-days">${item.days} PRO</div>
+        <div class="leaderboard-days">${escapeHtml(item.days)} PRO</div>
       </div>
     </div>
   `).join('');
@@ -4826,6 +5505,10 @@ document.getElementById('btn-profile-clear-history')?.addEventListener('click', 
   sound.playTap();
   haptic('medium');
   localStorage.removeItem('klim_tarot_history');
+  state.serverHistory = [];
+  state.historyTotal = 0;
+  state.historyLocked = 0;
+  api.apiClearHistory().catch(() => {});
   updateHistoryCounter();
   renderHistory();
   showToast('История гаданий очищена');
@@ -4839,19 +5522,45 @@ async function syncWithServer() {
     if (!data || data.status !== 'ok') return;
     state.serverSynced = true;
     if (data.user) {
-      if (data.user.isOwner) {
-        state.isOwner = true;
-      }
-      if (data.user.isPro) {
-        state.serverProAccess = true;
+      state.isOwner = Boolean(data.user.isOwner);
+      state.serverProAccess = Boolean(data.user.isPro);
+      state.proDays = Number(data.user.proDays || 0);
+      if (state.serverProAccess) {
+        localStorage.setItem('klim_tarot_pro_granted', 'true');
+        localStorage.setItem('klim_tarot_pro_days', String(state.proDays));
         state.isProMode = localStorage.getItem('klim_tarot_pro_mode') !== 'false';
+      } else {
+        localStorage.removeItem('klim_tarot_pro_granted');
+        localStorage.removeItem('klim_tarot_pro_exp');
+        localStorage.setItem('klim_tarot_pro_days', '0');
+        state.proExpiresAt = 0;
+        state.isProMode = false;
       }
-      if (typeof data.user.shards === 'number') {
-        const localShards = parseInt(localStorage.getItem('klim_tarot_shards') || '0', 10);
-        if (data.user.shards > localShards) {
-          localStorage.setItem('klim_tarot_shards', String(data.user.shards));
-          renderShardsUI();
+
+      if (data.user.bonuses && typeof data.user.bonuses === 'object') {
+        state.bonuses = data.user.bonuses;
+        if (data.user.bonuses.shadow) {
+          localStorage.setItem('klim_tarot_item_shadow_exp', String(data.user.bonuses.shadow));
+        } else {
+          localStorage.removeItem('klim_tarot_item_shadow_exp');
         }
+        if (data.user.bonuses.elements) {
+          localStorage.setItem('klim_tarot_item_elements_exp', String(data.user.bonuses.elements));
+        } else {
+          localStorage.removeItem('klim_tarot_item_elements_exp');
+        }
+      }
+
+      if (typeof data.user.referralCount === 'number') {
+        state.referralCount = data.user.referralCount;
+        state.referralBonusDays = Number(data.user.referralBonusDays || 0);
+        localStorage.setItem('klim_tarot_ref_count', String(state.referralCount));
+        localStorage.setItem('klim_tarot_ref_bonus', String(state.referralBonusDays));
+      }
+
+      if (typeof data.user.shards === 'number') {
+        localStorage.setItem('klim_tarot_shards', String(data.user.shards));
+        renderShardsUI();
       }
       if (typeof data.user.wheelCooldownMs === 'number') {
         state.wheelCooldownUntil = Date.now() + data.user.wheelCooldownMs;
@@ -4862,14 +5571,16 @@ async function syncWithServer() {
         });
       }
     }
-    if (Array.isArray(data.history) && data.history.length > 0) {
+    if (Array.isArray(data.history)) {
       state.serverHistory = data.history;
+      state.historyTotal = Number(data.historyTotal || data.history.length);
+      state.historyLocked = Number(data.historyLocked || 0);
     }
     if (Array.isArray(data.leaderboard) && data.leaderboard.length > 0) {
       state.serverLeaderboard = data.leaderboard;
       if (typeof renderLeaderboard === 'function') renderLeaderboard();
     }
-    updateProModeUI();
+    updateProDaysUI();
     updateProfileUI();
     updateHistoryCounter();
     if (typeof checkWheelCooldown === 'function') checkWheelCooldown();
@@ -4887,12 +5598,6 @@ const PAYMENT_PLANS = {
   month: { name: 'Стандарт', daysLabel: '30 дней PRO', days: 30, rub: 290, stars: 150 },
   half_year: { name: 'Мастер', daysLabel: '6 месяцев PRO', days: 180, rub: 1390, stars: 700 },
   year: { name: 'Премиум', daysLabel: '1 год PRO', days: 365, rub: 2490, stars: 1250 },
-};
-
-const LOCAL_PROMO_MAP = {
-  FORTUNA25: 25,
-  TAROT15: 15,
-  KLIM10: 10,
 };
 
 const paymentUIState = {
@@ -5029,6 +5734,30 @@ function closeCheckoutSheet() {
   setCheckoutLoading(false);
 }
 
+async function confirmPaymentWithServer(plan) {
+  showToast('⏳ Проверяем подтверждение платежа на сервере...');
+  let verified = false;
+  for (let i = 0; i < 6; i++) {
+    try {
+      const statusRes = await api.apiPaymentStatus();
+      if (statusRes?.isPro) {
+        state.serverSynced = true;
+        state.serverProAccess = true;
+        state.proDays = Number(statusRes.proDays || plan.days);
+        verified = true;
+        break;
+      }
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  await syncWithServer();
+  if (verified) {
+    showCheckoutSuccess(plan);
+  } else {
+    showToast('Платеж принят Telegram. Обновите экран через несколько секунд, если PRO ещё не появился.');
+  }
+}
+
 function showCheckoutSuccess(plan) {
   const stepPay = document.getElementById('checkout-step-pay');
   const stepSuccess = document.getElementById('checkout-step-success');
@@ -5038,16 +5767,9 @@ function showCheckoutSuccess(plan) {
   stepSuccess?.classList.remove('hidden');
   if (subEl) subEl.textContent = `${plan.name} · ${plan.daysLabel}`;
 
-  // Мгновенно активируем PRO на клиенте и синхронизируемся с сервером
   localStorage.setItem('klim_tarot_pro_granted', 'true');
   localStorage.setItem('klim_tarot_pro_mode', 'true');
   state.isProMode = true;
-  state.proDays = (state.proDays || 0) + plan.days;
-  const baseTs = state.proExpiresAt && state.proExpiresAt > Date.now() ? state.proExpiresAt : Date.now();
-  state.proExpiresAt = baseTs + plan.days * 86400000;
-  CloudSync.set('klim_tarot_pro_days', state.proDays);
-  CloudSync.set('klim_tarot_pro_exp', state.proExpiresAt);
-
   if (paymentUIState.promoCode === 'FORTUNA25') {
     localStorage.removeItem('klim_tarot_promo_discount');
   }
@@ -5057,7 +5779,6 @@ function showCheckoutSuccess(plan) {
   updateProDaysUI();
   updateProModeUI();
   updateProfileUI();
-  setTimeout(() => syncWithServer(), 1200);
 }
 
 async function startInAppPayment() {
@@ -5081,7 +5802,6 @@ async function startInAppPayment() {
     try {
       res = await requestInvoice();
     } catch (_) {
-      // Одна автоматическая повторная попытка на случай пробуждения сервера
       res = await requestInvoice();
     }
 
@@ -5089,7 +5809,7 @@ async function startInAppPayment() {
       setCheckoutLoading(false);
       tg.openInvoice(res.invoiceUrl, (status) => {
         if (status === 'paid') {
-          showCheckoutSuccess(plan);
+          confirmPaymentWithServer(plan);
         } else if (status === 'failed') {
           haptic('error');
           showToast('Оплата не прошла. Попробуйте снова.');
@@ -5105,7 +5825,7 @@ async function startInAppPayment() {
     console.warn('In-app invoice error:', err?.message || err);
     setCheckoutLoading(false);
     haptic('error');
-    showToast('Не удалось открыть счёт. Попробуйте через пару секунд.');
+    showToast(err?.message || 'Не удалось открыть счёт. Попробуйте через пару секунд.');
   }
 }
 
@@ -5163,13 +5883,15 @@ function initInAppPayments() {
       return;
     }
 
-    let pct = LOCAL_PROMO_MAP[raw] || 0;
+    let pct = 0;
     try {
       const res = await api.apiCheckPromo(raw);
       if (res && typeof res.discountPercent === 'number') {
         pct = res.discountPercent;
       }
-    } catch (_) {}
+    } catch (_) {
+      showToast('Не удалось проверить промокод (проверьте интернет)');
+    }
 
     if (pct > 0) {
       paymentUIState.promoCode = raw;

@@ -30,10 +30,21 @@ logger = logging.getLogger(__name__)
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
 RATE_LIMIT_MAX = 120
 RATE_LIMIT_WINDOW_SEC = 60.0
+_LAST_RATE_GC = 0.0
 
 
 def _is_rate_limited(key: str) -> bool:
+    global _LAST_RATE_GC
     now = time.monotonic()
+    if (now - _LAST_RATE_GC) > RATE_LIMIT_WINDOW_SEC or len(_RATE_BUCKETS) > 1500:
+        _LAST_RATE_GC = now
+        stale = [
+            k for k, dq in _RATE_BUCKETS.items()
+            if not dq or (now - dq[-1]) > RATE_LIMIT_WINDOW_SEC
+        ]
+        for k in stale:
+            _RATE_BUCKETS.pop(k, None)
+
     bucket = _RATE_BUCKETS[key]
     while bucket and (now - bucket[0]) > RATE_LIMIT_WINDOW_SEC:
         bucket.popleft()
@@ -45,13 +56,15 @@ def _is_rate_limited(key: str) -> bool:
 
 def _cors_headers(request: web.Request) -> dict[str, str]:
     origin = request.headers.get("Origin", "*")
-    return {
+    headers = {
         "Access-Control-Allow-Origin": origin if origin else "*",
-        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Telegram-Init-Data, X-Dev-User-Id, Accept",
-        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Telegram-Init-Data, X-Bot-Auth, X-Dev-User-Id, Accept",
         "Access-Control-Max-Age": "86400",
     }
+    if origin:
+        headers["Access-Control-Allow-Credentials"] = "true"
+    return headers
 
 
 @web.middleware
@@ -119,19 +132,7 @@ def _user_pro_status(uid: int) -> tuple[bool, str | None, int]:
     if not sub:
         return False, None, 0
 
-    exp_str = sub.get("expires_at")
-    if not exp_str:
-        return False, None, 0
-
-    try:
-        exp_dt = datetime.fromisoformat(exp_str)
-        now_utc = datetime.now(timezone.utc)
-        rem_days = max(1, (exp_dt - now_utc).days)
-        is_pro = exp_dt > now_utc
-        formatted = exp_dt.astimezone(config.MSK_TZ).strftime("%d.%m.%Y %H:%M МСК")
-        return is_pro, formatted, rem_days
-    except Exception:
-        return True, "Активен", 30
+    return True, str(sub["expires_str"]), int(sub["days_left"])
 
 
 # ─── ХЕНДЛЕРЫ ─────────────────────────────────────────────
@@ -144,19 +145,18 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v58",
+        "version": "v59",
     })
 
 
 async def handle_legacy_sync_state(request: web.Request) -> web.Response:
-    """Обратная совместимость с GET /api/sync_state?uid=... для бесшовной работы любого клиента."""
-    uid_str = request.query.get("uid", "").strip()
-    uid = int(uid_str) if uid_str.isdigit() else 0
-    is_owner = (uid == config.OWNER_TELEGRAM_ID)
-
+    """Обратная совместимость с GET /api/sync_state с обязательной проверкой авторизации."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
     if not uid:
         return web.json_response({"status": "ok", "pro_days": 0, "is_owner": False})
 
+    is_owner = user["is_owner"]
     is_pro, exp_str, pro_days = _user_pro_status(uid)
     wheel = database.get_wheel_and_shards(uid)
 
@@ -167,21 +167,23 @@ async def handle_legacy_sync_state(request: web.Request) -> web.Response:
         "pro_days": 9999 if is_owner else pro_days,
         "pro_expires_at": exp_str,
         "shards": wheel["shards"],
+        "bonuses": database.get_active_bonuses(uid),
         "wheel_last": int(time.time() * 1000) - (config.WHEEL_COOLDOWN_SEC * 1000 - wheel["wheel_cooldown_ms"]),
     })
 
 
 async def handle_legacy_post_sync_state(request: web.Request) -> web.Response:
-    """Обратная совместимость с POST /api/sync_state."""
-    try:
-        body = await request.json()
-        uid = int(body.get("uid", 0))
-        grant_days = int(body.get("grant_pro_days", 0))
-        if uid and grant_days > 0 and uid != config.OWNER_TELEGRAM_ID:
-            payments.grant_subscription(uid, "mini_app_grant", grant_days, config.STATS_DB_PATH)
-        return web.json_response({"status": "ok"})
-    except Exception as exc:
-        return web.json_response({"status": "error", "error": str(exc)}, status=400)
+    """Обратная совместимость с POST /api/sync_state (выдача PRO с клиента навсегда заблокирована)."""
+    await _authenticate(request, allow_guest=False)
+    return web.json_response({"status": "ok"})
+
+
+def _effective_cooldowns(uid: int, is_pro: bool, is_owner: bool) -> dict[str, int]:
+    if not uid:
+        return {"spread": 0, "oracle": 0, "friend": 0}
+    if is_owner or is_pro:
+        return {"spread": 0, "oracle": 0, "friend": 0}
+    return database.get_all_cooldowns_ms(uid)
 
 
 async def handle_bootstrap(request: web.Request) -> web.Response:
@@ -189,18 +191,31 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
     uid = user["id"]
     tz_offset = None
     try:
-        tz_offset = int(request.query.get("tzOffset", ""))
+        raw_tz = request.query.get("tzOffset", "").strip()
+        if raw_tz:
+            tz_offset = int(raw_tz)
     except Exception:
         pass
 
     period = tarot_engine.get_day_night_period(tz_offset)
     is_pro, pro_expires, pro_days = _user_pro_status(uid)
     wheel_info = database.get_wheel_and_shards(uid)
-    cooldowns_ms = database.get_all_cooldowns_ms(uid)
+    cooldowns_ms = _effective_cooldowns(uid, is_pro, user["is_owner"])
+    bonuses = database.get_active_bonuses(uid) if uid else {}
+    ref_stats = payments.get_user_referral_stats(uid, config.STATS_DB_PATH) if uid else {"count": 0, "bonusDays": 0}
+
+    history_limit = config.PRO_HISTORY_LIMIT if (is_pro or user["is_owner"]) else config.FREE_HISTORY_LIMIT
+    history_total = database.count_user_history(uid) if uid else 0
+    history_rows = database.get_user_history(uid, limit=history_limit) if uid else []
+    history_locked = max(0, history_total - len(history_rows))
 
     daily_payload = None
     if uid:
         now_ts = time.time()
+        if len(_LAST_OPEN_LOG) > 1500:
+            cutoff = now_ts - 3600
+            for k in [k for k, ts in _LAST_OPEN_LOG.items() if ts < cutoff]:
+                _LAST_OPEN_LOG.pop(k, None)
         if now_ts - _LAST_OPEN_LOG.get(uid, 0.0) >= 600:
             _LAST_OPEN_LOG[uid] = now_ts
             database.log_user_event(
@@ -233,12 +248,17 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "proExpires": pro_expires,
             "isAdmin": uid in config.ADMIN_IDS,
             "shards": wheel_info["shards"],
-            "wheelCooldownMs": wheel_info["wheel_cooldown_ms"],
+            "wheelCooldownMs": 0 if user["is_owner"] else wheel_info["wheel_cooldown_ms"],
             "cooldownsMs": cooldowns_ms,
+            "bonuses": bonuses,
+            "referralCount": ref_stats["count"],
+            "referralBonusDays": ref_stats["bonusDays"],
         },
         "period": period,
         "dailyCard": daily_payload,
-        "history": database.get_user_history(uid) if uid else [],
+        "history": history_rows,
+        "historyTotal": history_total,
+        "historyLocked": history_locked,
         "leaderboard": database.get_referral_leaderboard(limit=10),
     })
 
@@ -269,19 +289,30 @@ async def handle_daily(request: web.Request) -> web.Response:
     # Вытягиваем новую карту дня
     cards_drawn = tarot_engine.draw_cards(n=1, deck_mode="all", rev_prob=0.25)
     card, rev = cards_drawn[0]
-    if uid:
-        database.save_daily_card(uid, period["periodKey"], card["id"], rev)
-        database.log_user_event(uid, user["username"], user["first_name"], "daily_card", f"{card['id']}:{rev}")
-
     synthesis = tarot_engine.build_synthesis_structured(
         period["title"], [period["position"]], [(card, rev)]
     )
+    reading_id = 0
+    if uid:
+        database.save_daily_card(uid, period["periodKey"], card["id"], rev)
+        reading_id = database.save_reading(
+            user_id=uid,
+            spread_key="daily",
+            spread_name=period["title"],
+            cards=[{"card": card, "reversed": rev}],
+            synthesis=synthesis,
+            question=period["position"],
+            source="webapp",
+        )
+        database.log_user_event(uid, user["username"], user["first_name"], "daily_card", f"{card['id']}:{rev}")
+
     return web.json_response({
         "card": card,
         "reversed": rev,
         "already": False,
         "period": period,
         "synthesis": synthesis,
+        "readingId": reading_id,
     })
 
 
@@ -290,24 +321,30 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
     uid = user["id"]
     body = await request.json() if request.can_read_body else {}
 
-    spread_key = body.get("spreadKey", "three_cards")
-    custom_topic = body.get("customTopic", "")
-    custom_count = int(body.get("customCount", 3))
-    friend_name = body.get("friendName")
-    question = body.get("question", "")
-    deck_mode = body.get("deckMode", "all")
+    spread_key = str(body.get("spreadKey") or "three_cards").strip()
+    custom_topic = str(body.get("customTopic") or "").strip()[:120]
+    custom_count = int(body.get("customCount", 3) or 3)
+    friend_name = str(body.get("friendName")).strip()[:80] if body.get("friendName") else None
+    question = str(body.get("question") or "").strip()[:300]
+    deck_mode = str(body.get("deckMode") or "all")
     rev_prob = float(body.get("revProb", 0.5))
+    client_cards = body.get("clientCards")
+
+    is_pro, _, _ = _user_pro_status(uid)
+    has_full = is_pro or user["is_owner"]
+    if not has_full:
+        deck_mode = "all"
 
     cooldown_kind = "friend" if friend_name else "spread"
-    if uid and uid != config.OWNER_TELEGRAM_ID:
-        rem_sec = database.check_cooldown(uid, cooldown_kind)
+    if uid and not has_full:
+        rem_sec = database.claim_cooldown(uid, cooldown_kind)
         if rem_sec > 0:
             return web.json_response(
                 {
                     "status": "cooldown",
                     "kind": cooldown_kind,
                     "remainingMs": rem_sec * 1000,
-                    "cooldownsMs": database.get_all_cooldowns_ms(uid),
+                    "cooldownsMs": _effective_cooldowns(uid, is_pro, user["is_owner"]),
                 },
                 status=429,
             )
@@ -320,11 +357,30 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
         question=question,
         deck_mode=deck_mode,
         rev_prob=rev_prob,
+        client_cards=client_cards if isinstance(client_cards, list) else None,
     )
 
+    bonuses = database.get_active_bonuses(uid) if uid else {}
+    raw_extras = reading.pop("extras", {})
+    allowed_extras: dict = {}
+    locked_extras: dict = {}
+
+    if has_full or "shadow" in bonuses:
+        allowed_extras["shadowCard"] = raw_extras.get("shadowCard")
+    else:
+        locked_extras["shadow"] = True
+
+    if has_full or "elements" in bonuses:
+        allowed_extras["elementsBalance"] = raw_extras.get("elementsBalance")
+        allowed_extras["quint"] = raw_extras.get("quint")
+    else:
+        locked_extras["elements"] = True
+
+    reading["extras"] = allowed_extras
+    reading["extrasLocked"] = locked_extras
+
     if uid:
-        database.mark_cooldown(uid, cooldown_kind)
-        database.save_reading(
+        reading_id = database.save_reading(
             user_id=uid,
             spread_key=reading["spreadKey"],
             spread_name=reading["spreadName"],
@@ -334,11 +390,12 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
             friend_name=friend_name,
             source="webapp",
         )
+        reading["readingId"] = reading_id
         database.log_user_event(
             uid, user["username"], user["first_name"], f"spread:{spread_key}", f"cards={len(reading['drawn'])}"
         )
 
-    reading["cooldownsMs"] = database.get_all_cooldowns_ms(uid) if uid else {}
+    reading["cooldownsMs"] = _effective_cooldowns(uid, is_pro, user["is_owner"])
     return web.json_response(reading)
 
 
@@ -346,20 +403,27 @@ async def handle_oracle_ask(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
     body = await request.json() if request.can_read_body else {}
-    question = body.get("question", "")
+    question = str(body.get("question") or "").strip()[:300]
 
-    if uid and uid != config.OWNER_TELEGRAM_ID:
-        rem_sec = database.check_cooldown(uid, "oracle")
+    is_pro, _, _ = _user_pro_status(uid)
+    has_full = is_pro or user["is_owner"]
+
+    if uid and not has_full:
+        rem_sec = database.claim_cooldown(uid, "oracle")
         if rem_sec > 0:
             return web.json_response(
-                {"status": "cooldown", "kind": "oracle", "remainingMs": rem_sec * 1000},
+                {
+                    "status": "cooldown",
+                    "kind": "oracle",
+                    "remainingMs": rem_sec * 1000,
+                    "cooldownsMs": _effective_cooldowns(uid, is_pro, user["is_owner"]),
+                },
                 status=429,
             )
 
     result = tarot_engine.perform_oracle(question=question)
     if uid:
-        database.mark_cooldown(uid, "oracle")
-        database.save_reading(
+        reading_id = database.save_reading(
             user_id=uid,
             spread_key="oracle",
             spread_name="Оракул Да / Нет",
@@ -368,9 +432,10 @@ async def handle_oracle_ask(request: web.Request) -> web.Response:
             question=question,
             source="webapp",
         )
+        result["readingId"] = reading_id
         database.log_user_event(uid, user["username"], user["first_name"], "oracle", result["verdict"]["verdict"])
 
-    result["cooldownsMs"] = database.get_all_cooldowns_ms(uid) if uid else {}
+    result["cooldownsMs"] = _effective_cooldowns(uid, is_pro, user["is_owner"])
     return web.json_response(result)
 
 
@@ -378,16 +443,23 @@ async def handle_wheel_spin(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=False)
     uid = user["id"]
 
-    info = database.get_wheel_and_shards(uid)
-    if info["wheel_cooldown_ms"] > 0 and uid != config.OWNER_TELEGRAM_ID:
+    sector_index, sector = tarot_engine.spin_wheel_server()
+    shards_gain = int(sector.get("val", 0) or 0) if sector.get("type") in ("shard", "jackpot") else 0
+
+    accepted, updated = database.try_wheel_spin(uid, shards_delta=shards_gain)
+    if not accepted:
         return web.json_response(
-            {"status": "cooldown", "wheelCooldownMs": info["wheel_cooldown_ms"]},
+            {"status": "cooldown", "wheelCooldownMs": updated["wheel_cooldown_ms"]},
             status=429,
         )
 
-    sector_index, sector = tarot_engine.spin_wheel_server()
-    shards_gain = sector.get("val", 0) if sector.get("type") in ("shard", "jackpot") else 0
-    updated = database.record_wheel_spin(uid, shards_delta=shards_gain)
+    sec_type = sector.get("type")
+    bonus_until_ms = None
+    if sec_type == "feature_shadow":
+        bonus_until_ms = int(database.grant_bonus(uid, "shadow", config.WHEEL_BONUS_SEC) * 1000)
+    elif sec_type == "feature_elements":
+        bonus_until_ms = int(database.grant_bonus(uid, "elements", config.WHEEL_BONUS_SEC) * 1000)
+
     database.log_user_event(uid, user["username"], user["first_name"], "wheel_spin", f"sector={sector['label']}")
 
     return web.json_response({
@@ -396,6 +468,9 @@ async def handle_wheel_spin(request: web.Request) -> web.Response:
         "sector": sector,
         "shards": updated["shards"],
         "wheelCooldownMs": updated["wheel_cooldown_ms"],
+        "bonusUntilMs": bonus_until_ms,
+        "bonusMinutes": config.WHEEL_BONUS_SEC // 60,
+        "bonuses": database.get_active_bonuses(uid),
     })
 
 
@@ -425,10 +500,43 @@ async def handle_wheel_forge(request: web.Request) -> web.Response:
 async def handle_history_get(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
+    if not uid:
+        return web.json_response({"status": "ok", "history": [], "total": 0, "lockedCount": 0})
+    is_pro, _, _ = _user_pro_status(uid)
+    max_limit = config.PRO_HISTORY_LIMIT if (is_pro or user["is_owner"]) else config.FREE_HISTORY_LIMIT
+    req_offset = 0
+    try:
+        req_offset = max(0, int(request.query.get("offset", "0") or 0))
+    except Exception:
+        pass
+    total = database.count_user_history(uid)
+    rows = database.get_user_history(uid, limit=max_limit, offset=req_offset)
+    locked_count = max(0, total - len(rows)) if req_offset == 0 and not (is_pro or user["is_owner"]) else 0
     return web.json_response({
         "status": "ok",
-        "history": database.get_user_history(uid) if uid else [],
+        "history": rows,
+        "total": total,
+        "lockedCount": locked_count,
+        "freeLimit": config.FREE_HISTORY_LIMIT,
     })
+
+
+async def handle_history_patch(request: web.Request) -> web.Response:
+    user = await _authenticate(request, allow_guest=False)
+    uid = user["id"]
+    try:
+        reading_id = int(request.match_info.get("id", "0"))
+    except ValueError:
+        reading_id = 0
+    if not reading_id:
+        return web.json_response({"status": "error", "message": "Некорректный ID записи."}, status=400)
+    body = await request.json() if request.can_read_body else {}
+    outcome = str(body.get("outcome") or "").strip()
+    note = str(body.get("note") or "").strip()
+    ok = database.update_reading_note(uid, reading_id, outcome=outcome, note=note)
+    if not ok:
+        return web.json_response({"status": "error", "message": "Запись не найдена."}, status=404)
+    return web.json_response({"status": "ok", "id": reading_id, "outcome": outcome, "note": note[:500]})
 
 
 async def handle_history_delete(request: web.Request) -> web.Response:
@@ -436,6 +544,62 @@ async def handle_history_delete(request: web.Request) -> web.Response:
     uid = user["id"]
     deleted = database.clear_user_history(uid)
     return web.json_response({"status": "ok", "deleted": deleted})
+
+
+async def handle_compat_analyze(request: web.Request) -> web.Response:
+    """Глубокий анализ совместимости: знаки + даты/Арканы + 3 карты Таро + 4 блока разбора."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    body = await request.json() if request.can_read_body else {}
+
+    result = tarot_engine.analyze_compatibility(
+        sign_a=int(body.get("signA", 0) or 0),
+        sign_b=int(body.get("signB", 4) or 4),
+        name_a=str(body.get("nameA") or "")[:40],
+        date_a=str(body.get("dateA") or "")[:20],
+        name_b=str(body.get("nameB") or "")[:40],
+        date_b=str(body.get("dateB") or "")[:20],
+        context=str(body.get("context") or "love"),
+        client_cards=body.get("clientCards") if isinstance(body.get("clientCards"), list) else None,
+    )
+
+    if uid:
+        pa, pb = result["partnerA"], result["partnerB"]
+        spread_name = f"Совместимость: {pa['label']} и {pb['label']}"
+        reading_id = database.save_reading(
+            user_id=uid,
+            spread_key="compatibility",
+            spread_name=spread_name,
+            cards=result["cards"],
+            synthesis={
+                "intro": result["blocks"]["attraction"]["body"],
+                "arc": result["blocks"]["conflicts"]["body"],
+                "blindSpot": result["blocks"]["motives"]["body"],
+                "keyAdvice": result["blocks"]["verdict"]["body"],
+            },
+            question=f"Контекст: {result['context']} · Индекс {result['score']}%",
+            source="webapp",
+        )
+        result["readingId"] = reading_id
+        database.log_user_event(
+            uid, user["username"], user["first_name"], "compatibility",
+            f"{pa['sign']['name']}+{pb['sign']['name']}={result['score']}%",
+        )
+
+    return web.json_response({"status": "ok", **result})
+
+
+async def handle_payments_status(request: web.Request) -> web.Response:
+    """Возвращает реальный подтверждённый статус подписки и инвойсов из БД после закрытия окна оплаты."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    is_pro, exp_str, pro_days = _user_pro_status(uid)
+    return web.json_response({
+        "status": "ok",
+        "isPro": is_pro,
+        "proDays": 9999 if user["is_owner"] else pro_days,
+        "proExpiresAt": exp_str,
+    })
 
 
 async def handle_payments_plans(request: web.Request) -> web.Response:
@@ -476,6 +640,12 @@ async def handle_payments_create_invoice(request: web.Request) -> web.Response:
         body = await request.json()
     except Exception:
         body = {}
+
+    if not uid:
+        return web.json_response(
+            {"status": "error", "message": "Откройте Mini App через Telegram-бота @MysticalTarotKlimBot, чтобы привязать оплату к вашему профилю."},
+            status=401,
+        )
 
     plan_key = str(body.get("plan") or "month").strip()
     method = str(body.get("method") or "rub").strip().lower()
@@ -530,8 +700,11 @@ def create_api_app() -> web.Application:
     app.router.add_post("/api/wheel/forge", handle_wheel_forge)
     app.router.add_post("/api/shards/forge", handle_wheel_forge)
     app.router.add_get("/api/history", handle_history_get)
+    app.router.add_patch("/api/history/{id}", handle_history_patch)
     app.router.add_delete("/api/history", handle_history_delete)
+    app.router.add_post("/api/compat/analyze", handle_compat_analyze)
     app.router.add_get("/api/payments/plans", handle_payments_plans)
+    app.router.add_get("/api/payments/status", handle_payments_status)
     app.router.add_post("/api/payments/check-promo", handle_payments_check_promo)
     app.router.add_post("/api/payments/create-invoice", handle_payments_create_invoice)
     return app

@@ -23,14 +23,15 @@ import sqlite3
 import threading
 import asyncio
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, date, timedelta, timezone
 from collections import defaultdict
 from pathlib import Path
 import math
 
 import api_server
+import auth
 import database
+import tarot_engine
 
 import httpx
 from telegram import (
@@ -132,11 +133,11 @@ MAJOR_ARCANA = [
         "upright": "Новые начинания, безграничный потенциал, спонтанность, авантюра, идеализм",
         "reversed": "Безрассудство, риск, наивность, откладывание на потом, безответственность",
         "story": (
-            "Шут стоит на краю обрыва, беззаботно глядя в небо. В руке — посох с узелком, "
-            "под ногой — пропасть. Он не боится, ведь каждое путешествие начинается с первого шага. "
-            "Эта карта напоминает: вселенная поддерживает тех, кто решается."
+            "Шут стоит на краю обрыва, глядя вверх и не замечая пропасти под ногами. "
+            "Карта обозначает чистый старт или наивный шаг без расчёта последствий — "
+            "результат зависит не от везения, а от вашей готовности трезво оценивать риски."
         ),
-        "advice": "Доверяйте потоку жизни. Сейчас время прыгнуть — сеть появится сама.",
+        "advice": "Отделите смелость от беспечности: перед шагом в неизвестность зафиксируйте запасной план и цену ошибки.",
         "yes_weight": 1,  # позитивная для да/нет
     },
     {
@@ -268,10 +269,10 @@ MAJOR_ARCANA = [
         "upright": "Правда, закон, честность, причина и следствие, ответственность",
         "reversed": "Несправедливость, нечестность, избегание ответственности",
         "story": (
-            "Справедливость держит весы и меч. Вселенная всегда восстанавливает баланс. "
-            "Карма — не наказание, а корректировка."
+            "Справедливость держит весы и меч. Каждое действие порождает соразмерное последствие "
+            "без скидки на намерения — компромиссы за счёт фактов не работают."
         ),
-        "advice": "Действуйте честно — это единственная долгосрочная стратегия.",
+        "advice": "Проверьте договоры, обещания и собственный вклад: решение должно опираться на факты, а не на ожидания.",
         "yes_weight": 0,
     },
     {
@@ -316,10 +317,10 @@ MAJOR_ARCANA = [
         "upright": "Привязанность, зависимость, материализм, теневая сторона, сексуальность",
         "reversed": "Освобождение, разрыв цепей, возвращение силы",
         "story": (
-            "Козёл на троне держит двух фигур на цепях. Но цепи свободно надето — "
-            "они сами выбрали остаться. Любая тюрьма, которую мы строим для себя, имеет дверь."
+            "Зависимость, навязанные условия или соблазн быстрой выгоды. Цепи на фигурах надеты не намертво — "
+            "вы остаётесь в этой связке, пока не готовы признать свою вторичную выгоду."
         ),
-        "advice": "Признайте зависимость или привязанность — это первый шаг к свободе.",
+        "advice": "Найдите, чем именно вы расплачиваетесь за комфорт или привязанность, и перекройте канал утечки сил или денег.",
         "yes_weight": -1,
     },
     {
@@ -328,10 +329,10 @@ MAJOR_ARCANA = [
         "upright": "Потрясение, откровение, хаос, разрушение ложного, пробуждение",
         "reversed": "Избежание катастрофы, страх перемен, отсрочка неизбежного",
         "story": (
-            "В башню бьёт молния. Люди падают. Но башня была построена на лжи. "
-            "Разрушение — это милость. Теперь можно строить на правде."
+            "В башню бьёт молния: конструкция, державшаяся на иллюзии, самообмане или замалчивании, "
+            "ломается резко и без предупреждения. Попытка удержать старое лишь увеличит потери."
         ),
-        "advice": "Всё, что рушится — должно было рухнуть. Это освобождение.",
+        "advice": "Зафиксируйте убытки, спасите критически важное и не тратьте ресурсы на реанимацию того, что уже треснуло.",
         "yes_weight": -1,
     },
     {
@@ -340,10 +341,10 @@ MAJOR_ARCANA = [
         "upright": "Надежда, вдохновение, восстановление, вера, спокойствие, благодать",
         "reversed": "Безнадёжность, разочарование, отрыв от реальности",
         "story": (
-            "Обнажённая женщина у пруда льёт воду на землю и в воду. Над ней — восемь звёзд. "
-            "После бури всегда приходит ясность. Вселенная заботится о вас."
+            "После кризиса открывается долгий горизонт восстановления. Карта не обещает мгновенного чуда, "
+            "но указывает на трезвую перспективу при систематичной работе."
         ),
-        "advice": "Доверяйте. Лучшее впереди. Это время восстановления и надежды.",
+        "advice": "Восстанавливайте ресурс планомерно, без эйфории: сейчас закладывается база, а не собирается урожай.",
         "yes_weight": 1,
     },
     {
@@ -364,10 +365,10 @@ MAJOR_ARCANA = [
         "upright": "Радость, успех, жизненная сила, ясность, детская открытость, позитив",
         "reversed": "Временное затмение радости, самонадеянность, нереализм",
         "story": (
-            "Ребёнок на белом коне скачет под ярким солнцем. Подсолнухи тянутся к свету. "
-            "Это самая счастливая карта колоды. Всё идёт хорошо."
+            "Период высокой видимости, прямых результатов и прояснения позиций. "
+            "При этом чрезмерная самоуверенность в этой карте легко оборачивается слепым пятном к деталям."
         ),
-        "advice": "Радуйтесь! Вы на верном пути. Позвольте себе сиять.",
+        "advice": "Используйте открывшийся импульс для конкретных сделок и разговоров, но перепроверяйте цифры и обещания.",
         "yes_weight": 1,
     },
     {
@@ -749,7 +750,7 @@ SPREADS = {
         "positions": [
             "Чего вы по-настоящему желаете",
             "Что нужно отпустить для этого",
-            "Скрытая поддержка вселенной",
+            "Скрытый ресурс ситуации",
             "Первый конкретный шаг",
             "Результат намерения",
         ],
@@ -840,17 +841,15 @@ def get_msk_day_night_period() -> dict:
 
 
 def check_cooldown(uid: int, kind: str) -> int:
-    """Возвращает оставшиеся секунды перерыва (0, если можно гадать)."""
-    limit = COOLDOWNS_SEC.get(kind, 0)
-    if not limit:
+    """Возвращает оставшиеся секунды перерыва (0, если можно гадать или активен PRO)."""
+    if user_has_pro(uid):
         return 0
-    last_ts = user_cooldowns.get((uid, kind), 0.0)
-    rem = int(limit - (time.time() - last_ts))
-    return rem if rem > 0 else 0
+    return database.check_cooldown(uid, kind, STATS_DB_PATH)
 
 
 def mark_cooldown(uid: int, kind: str) -> None:
-    user_cooldowns[(uid, kind)] = time.time()
+    if not user_has_pro(uid):
+        database.mark_cooldown(uid, kind, STATS_DB_PATH)
 
 
 def format_cooldown(seconds: int) -> str:
@@ -885,19 +884,8 @@ def card_text(card: dict, reversed_card: bool) -> str:
 
 
 def yes_no_verdict(card: dict, reversed_card: bool) -> tuple[str, str]:
-    weight = card.get("yes_weight", 0)
-    if reversed_card:
-        weight = -weight
-    if weight > 0:
-        verdict = "✅ *ДА*"
-        energy = "Карта несёт позитивную, открытую энергию."
-    elif weight < 0:
-        verdict = "❌ *НЕТ*"
-        energy = "Карта несёт предупреждение или блок."
-    else:
-        verdict = "🔄 *ВОЗМОЖНО*"
-        energy = "Всё зависит от ваших следующих шагов."
-    return verdict, energy
+    verdict_md, _, _, energy_note = tarot_engine.yes_no_verdict(card, reversed_card)
+    return verdict_md, energy_note
 
 # ─────────────────────────────────────────────────────────
 #  КЛАВИАТУРЫ И МЕДИА ПРИВЕТСТВИЯ
@@ -908,7 +896,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=58"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=59"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -932,7 +920,7 @@ def user_has_pro(uid: int | None) -> bool:
 
 
 def get_user_webapp_url(uid: int | None = None, is_trial: bool = False) -> str:
-    """Возвращает персональный URL WebApp: передает PRO, UID, остаток дней и серверные таймеры для синхронизации."""
+    """Возвращает персональный URL WebApp с HMAC-подписью (ts/sig) для безопасной авторизации."""
     if not WEBAPP_URL:
         return ""
     params = []
@@ -943,39 +931,27 @@ def get_user_webapp_url(uid: int | None = None, is_trial: bool = False) -> str:
         params.append("trial=1")
     if uid is not None:
         params.append(f"uid={uid}")
+        ts, sig = auth.sign_webapp_token(uid)
+        params.append(f"ts={ts}")
+        params.append(f"sig={sig}")
         try:
             if uid in ADMIN_IDS:
                 params.append("pdays=9999")
             else:
                 sub = payments.get_subscription(uid, STATS_DB_PATH)
                 if sub and sub.get("expires_at"):
-                    now = datetime.now(MSK_TZ)
-                    exp = sub["expires_at"]
-                    if exp > now:
-                        days_left = max(1, math.ceil((exp - now).total_seconds() / 86400))
-                        if days_left >= 365:
-                            params.append("pdays=9999")
-                            params.append("vip=1")
-                        else:
-                            params.append(f"pdays={days_left}")
-                        params.append(f"pexp={int(exp.timestamp())}")
-            with sqlite3.connect(STATS_DB_PATH) as conn:
+                    days_left = int(sub["days_left"])
+                    if days_left >= 365:
+                        params.append("pdays=9999")
+                        params.append("vip=1")
+                    else:
+                        params.append(f"pdays={days_left}")
+                    params.append(f"pexp={int(sub['expires_at'].timestamp())}")
+            with database.get_conn(STATS_DB_PATH) as conn:
                 ref_cnt = conn.execute("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (uid,)).fetchone()[0]
                 if ref_cnt:
                     params.append(f"refc={ref_cnt}")
                     params.append(f"refd={ref_cnt * 2}")
-                row = conn.execute(
-                    "SELECT wheel_last, shards, daily_card_key FROM user_cloud_sync WHERE user_id = ?",
-                    (uid,),
-                ).fetchone()
-                if row:
-                    wl, sh, dk = row
-                    if wl:
-                        params.append(f"wl={wl}")
-                    if sh is not None:
-                        params.append(f"sh={sh}")
-                    if dk:
-                        params.append(f"dk={urllib.parse.quote(str(dk))}")
         except Exception:
             pass
     if params:
@@ -1317,7 +1293,7 @@ def build_stats_report() -> str:
         f"🕐 *За 24 часа:* {active_24h}  |  *За 7 дней:* {active_7d}",
         f"🔮 *Всего действий:* {total_events} (сегодня: {events_today})",
         f"💳 *Монетизация:* {pay_mode}",
-        f"💰 *Выручка:* {rev['total_rub']} ₽ ({rev['paid_count']} опл.)  |  *VIP:* {rev['active_subs']}",
+        f"💰 *Выручка:* {rev['total_rub']} ₽ + {rev['total_stars']} ⭐️ ({rev['paid_count']} опл.)  |  *VIP:* {rev['active_subs']}",
     ]
 
     if top_actions:
@@ -2701,12 +2677,26 @@ async def do_friend_spread(query, spread_key: str, friend_name: str, reader_firs
     safe_friend = escape_md(friend_name)
     safe_reader = escape_md(reader_first_name)
 
-    # Save to history
+    # Save to history (RAM + SQLite)
     user_history[uid].append({
         "type": f"Для {safe_friend}: {spread['name']}",
         "cards": [c["name"] for c, _ in cards],
         "time": datetime.now().strftime("%d.%m %H:%M"),
     })
+    synthesis = synthesize_reading(spread["name"], spread["positions"], cards)
+    try:
+        database.save_reading(
+            user_id=uid,
+            spread_key=spread_key,
+            spread_name=spread["name"],
+            cards=[{"card": c, "reversed": r} for c, r in cards],
+            synthesis=tarot_engine.build_synthesis_structured(spread["name"], spread["positions"], cards),
+            friend_name=friend_name,
+            source="bot",
+            db_path=STATS_DB_PATH,
+        )
+    except Exception:
+        pass
 
     # Build reading text
     compact = n > 5
@@ -2722,10 +2712,8 @@ async def do_friend_spread(query, spread_key: str, friend_name: str, reader_firs
     for i, (pos, (card, rev)) in enumerate(zip(spread["positions"], cards), 1):
         card_blocks.append(rich_card_text(card, rev, pos, i, compact=compact))
 
-    synthesis = synthesize_reading(spread["name"], spread["positions"], cards)
     synthesis_block = (
         f"\n{'━' * 26}\n\n"
-        f"🔮 *Что всё это значит вместе*\n\n"
         f"{synthesis}\n\n"
         f"💌 *Перешлите это сообщение {safe_friend}!*"
     )
@@ -2790,13 +2778,25 @@ async def do_yesno(query):
         f"🎯 *Совет:* {card.get('advice', '')}"
     )
 
-    # Сохранить в историю
+    # Сохранить в историю (RAM + SQLite)
     user_history[uid].append({
         "type": "Да/Нет",
         "card": card["name"],
         "reversed": rev,
         "time": datetime.now(MSK_TZ).strftime("%d.%m %H:%M"),
     })
+    try:
+        database.save_reading(
+            user_id=uid,
+            spread_key="oracle",
+            spread_name="Оракул Да / Нет",
+            cards=[{"card": card, "reversed": rev}],
+            synthesis={"verdict": verdict, "energy": energy},
+            source="bot",
+            db_path=STATS_DB_PATH,
+        )
+    except Exception:
+        pass
 
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("🔄 Ещё вопрос", callback_data="do_yesno")],
@@ -2939,89 +2939,8 @@ def rich_card_text(card: dict, rev: bool, position: str, index: int, compact: bo
 
 
 def synthesize_reading(spread_name: str, positions: list, cards: list) -> str:
-    """
-    Генерирует живой итоговый синтез всего расклада — что все карты говорят вместе.
-    """
-    n = len(cards)
-    if n == 1:
-        card, rev = cards[0]
-        return card.get("advice", "Доверяйте посланию этой карты.")
-
-    major_ids = {m["id"] for m in MAJOR_ARCANA}
-    major_count = sum(1 for c, r in cards if c.get("id") in major_ids)
-    reversed_count = sum(1 for _, r in cards if r)
-    positive_count = sum(1 for c, r in cards if (c.get("yes_weight", 0) > 0 and not r) or (c.get("yes_weight", 0) < 0 and r))
-
-    first_card, first_rev = cards[0]
-    last_card, last_rev = cards[-1]
-    first_meaning = (first_card["reversed"] if first_rev else first_card["upright"]).split(",")[0].strip().lower()
-    last_meaning = (last_card["reversed"] if last_rev else last_card["upright"]).split(",")[0].strip().lower()
-
-    # ── Вводная — общий тон расклада ──────────────────────
-    if major_count >= n * 0.6:
-        intro = (
-            f"В этом раскладе {major_count} из {n} карт — Старшие Арканы. "
-            "Это редкое и значимое стечение: вселенная буквально кричит о том, "
-            "что происходящее несёт глубокий, судьбоносный смысл. "
-            "Это не просто бытовой вопрос — это момент, который изменит вас."
-        )
-    elif reversed_count > n // 2:
-        intro = (
-            f"Большинство карт ({reversed_count} из {n}) легло перевёрнутыми — "
-            "расклад говорит о периоде внутренней работы. "
-            "Не всё то, что кажется застревшим снаружи, заблокировано навсегда: "
-            "часто перевёрнутые карты — это приглашение остановиться и честно посмотреть внутрь."
-        )
-    elif positive_count >= n * 0.6:
-        intro = (
-            "Расклад в целом наполнен поддерживающей энергией — "
-            "большинство карт несут открытые, конструктивные вибрации. "
-            "Это не значит, что всё будет легко, но направление верное."
-        )
-    else:
-        intro = (
-            "Расклад рисует объёмную, неоднозначную картину — "
-            "в ней есть и свет, и тени, и вызовы, и возможности. "
-            "Именно такой и бывает настоящая жизнь."
-        )
-
-    # ── Дуга от начала к концу ────────────────────────────
-    if first_rev and not last_rev:
-        arc = (
-            f"Путь начинается с трудностей ({first_card['name']} — {first_meaning}), "
-            f"но финальная карта {last_card['name']} открывает перспективу {last_meaning}. "
-            "Это обнадёживающая дуга: из сложности — к ресурсу."
-        )
-    elif not first_rev and last_rev:
-        arc = (
-            f"Начало сильное ({first_card['name']} — {first_meaning}), "
-            f"однако финальная карта {last_card['name']} в перевёрнутом положении предупреждает: "
-            "не расслабляйтесь раньше времени — потребуется осознанность."
-        )
-    elif last_card.get("yes_weight", 0) > 0 and not last_rev:
-        arc = (
-            f"История разворачивается от «{positions[0]}» ({first_card['name']}: {first_meaning}) "
-            f"к «{positions[-1]}» ({last_card['name']}: {last_meaning}). "
-            "Финальная карта светлая — ситуация движется в правильном направлении."
-        )
-    else:
-        arc = (
-            f"От «{positions[0]}» с картой {first_card['name']} ({first_meaning}) "
-            f"к «{positions[-1]}» с картой {last_card['name']} ({last_meaning}): "
-            "расклад указывает на необходимость взвешенного, внимательного подхода."
-        )
-
-    # ── Итоговый совет ────────────────────────────────────
-    # Берём совет из финальной карты (исход — самый весомый)
-    key_advice = last_card.get("advice", "")
-    if not key_advice and len(cards) > 1:
-        # Или из середины расклада
-        mid = cards[n // 2][0]
-        key_advice = mid.get("advice", "")
-
-    advice_text = f"*Главное послание этого расклада:* {key_advice}" if key_advice else ""
-
-    return f"{intro}\n\n{arc}\n\n{advice_text}"
+    """Генерирует структурированный трезвый синтез расклада без воды через tarot_engine."""
+    return tarot_engine.build_synthesis_text(spread_name, positions, cards)
 
 
 # ─────────────────────────────────────────────────────────
@@ -3042,12 +2961,24 @@ async def do_spread(query, spread_key: str):
     n = len(spread["positions"])
     cards = draw_cards(n)
 
-    # Сохранить в историю
+    # Сохранить в историю (RAM + SQLite)
     user_history[uid].append({
         "type": spread["name"],
         "cards": [c["name"] for c, _ in cards],
         "time": datetime.now(MSK_TZ).strftime("%d.%m %H:%M"),
     })
+    try:
+        database.save_reading(
+            user_id=uid,
+            spread_key=spread_key,
+            spread_name=spread["name"],
+            cards=[{"card": c, "reversed": r} for c, r in cards],
+            synthesis=tarot_engine.build_synthesis_structured(spread["name"], spread["positions"], cards),
+            source="bot",
+            db_path=STATS_DB_PATH,
+        )
+    except Exception:
+        pass
 
     # ── Строим текст результата ──────────────────────────
     compact = n > 5  # для больших раскладов — компактный формат карт
@@ -3480,167 +3411,6 @@ async def post_shutdown(app):
             await runner.cleanup()
         except Exception:
             pass
-
-
-def start_health_server() -> None:
-    """Мини-HTTP сервер для Render Free Web Service + API синхронизации таймеров между устройствами."""
-    port_raw = os.environ.get("PORT", "10000").strip()
-    port = int(port_raw) if port_raw.isdigit() else 10000
-
-    try:
-        class _HealthHandler(BaseHTTPRequestHandler):
-            def _send_cors(self):
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-
-            def do_OPTIONS(self):
-                self.send_response(200)
-                self._send_cors()
-                self.end_headers()
-
-            def do_GET(self):
-                parsed = urllib.parse.urlparse(self.path)
-                if parsed.path == "/api/sync_state":
-                    qs = urllib.parse.parse_qs(parsed.query)
-                    uid_raw = qs.get("uid", ["0"])[0]
-                    uid = int(uid_raw) if uid_raw.isdigit() else 0
-                    res = {
-                        "status": "ok",
-                        "uid": uid,
-                        "wheel_last": 0,
-                        "shards": 0,
-                        "daily_card_key": "",
-                        "is_pro": False,
-                        "is_owner": (uid in ADMIN_IDS) if uid else False,
-                        "pro_days": 0,
-                        "pro_expires_at": "",
-                        "pro_expires_str": "",
-                        "referral_count": 0,
-                        "referral_bonus_days": 0,
-                    }
-                    if uid > 0:
-                        try:
-                            if uid in ADMIN_IDS:
-                                res["is_pro"] = True
-                                res["pro_days"] = 9999
-                                res["pro_expires_str"] = "Навсегда (VIP Владелец)"
-                            else:
-                                sub = payments.get_subscription(uid, STATS_DB_PATH)
-                                if sub and sub.get("expires_at"):
-                                    now = datetime.now(MSK_TZ)
-                                    exp = sub["expires_at"]
-                                    if exp > now:
-                                        res["is_pro"] = True
-                                        days_left = max(1, math.ceil((exp - now).total_seconds() / 86400))
-                                        if days_left >= 365:
-                                            res["pro_days"] = 9999
-                                            res["is_forever"] = True
-                                            res["pro_expires_str"] = "Навсегда (VIP)"
-                                        else:
-                                            res["pro_days"] = days_left
-                                            res["pro_expires_str"] = sub.get("expires_str", "")
-                                        res["pro_expires_at"] = exp.isoformat()
-                            with sqlite3.connect(STATS_DB_PATH) as conn:
-                                ref_cnt = conn.execute("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", (uid,)).fetchone()[0]
-                                res["referral_count"] = ref_cnt or 0
-                                res["referral_bonus_days"] = (ref_cnt or 0) * 2
-                                row = conn.execute(
-                                    "SELECT wheel_last, shards, daily_card_key FROM user_cloud_sync WHERE user_id = ?",
-                                    (uid,),
-                                ).fetchone()
-                                if row:
-                                    res["wheel_last"] = row[0] or 0
-                                    res["shards"] = row[1] or 0
-                                    res["daily_card_key"] = row[2] or ""
-                        except Exception:
-                            pass
-                    payload = json.dumps(res, ensure_ascii=False).encode("utf-8")
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json; charset=utf-8")
-                    self._send_cors()
-                    self.send_header("Content-Length", str(len(payload)))
-                    self.end_headers()
-                    self.wfile.write(payload)
-                    return
-
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self._send_cors()
-                self.end_headers()
-                self.wfile.write(b"OK - KLIM TAROT BOT")
-
-            def do_POST(self):
-                parsed = urllib.parse.urlparse(self.path)
-                if parsed.path == "/api/sync_state":
-                    try:
-                        length = int(self.headers.get("Content-Length", 0))
-                        body = self.rfile.read(length)
-                        data = json.loads(body.decode("utf-8"))
-                        uid = int(data.get("uid") or data.get("user_id") or 0)
-                        resp_data = {"status": "ok"}
-                        if uid > 0:
-                            # 1. Начисление бонусных дней PRO при обмене осколков
-                            grant_days = int(data.get("grant_pro_days") or 0)
-                            if 0 < grant_days <= 14:
-                                try:
-                                    exp = payments.grant_subscription(uid, "shards_reward", grant_days, STATS_DB_PATH)
-                                    resp_data["granted_pro_days"] = grant_days
-                                    resp_data["pro_expires_str"] = exp.strftime("%d.%m.%Y %H:%M МСК")
-                                except Exception:
-                                    pass
-                            wl = int(data.get("wheel_last") or 0)
-                            sh = int(data.get("shards") or 0)
-                            dk = str(data.get("daily_card_key") or "")
-                            now_iso = datetime.now(MSK_TZ).strftime("%Y-%m-%d %H:%M:%S")
-                            with sqlite3.connect(STATS_DB_PATH) as conn:
-                                conn.execute(
-                                    """
-                                    INSERT INTO user_cloud_sync (user_id, wheel_last, shards, daily_card_key, updated_at)
-                                    VALUES (?, ?, ?, ?, ?)
-                                    ON CONFLICT(user_id) DO UPDATE SET
-                                        wheel_last = CASE WHEN excluded.wheel_last > user_cloud_sync.wheel_last THEN excluded.wheel_last ELSE user_cloud_sync.wheel_last END,
-                                        shards = CASE WHEN excluded.shards > user_cloud_sync.shards THEN excluded.shards ELSE user_cloud_sync.shards END,
-                                        daily_card_key = CASE WHEN excluded.daily_card_key != '' THEN excluded.daily_card_key ELSE user_cloud_sync.daily_card_key END,
-                                        updated_at = excluded.updated_at
-                                    """,
-                                    (uid, wl, sh, dk, now_iso),
-                                )
-                                conn.commit()
-                            dump_stats_to_json()
-                        resp = json.dumps(resp_data).encode("utf-8")
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/json; charset=utf-8")
-                        self._send_cors()
-                        self.send_header("Content-Length", str(len(resp)))
-                        self.end_headers()
-                        self.wfile.write(resp)
-                        return
-                    except Exception as e:
-                        resp = json.dumps({"status": "error", "error": str(e)}).encode("utf-8")
-                        self.send_response(400)
-                        self.send_header("Content-Type", "application/json; charset=utf-8")
-                        self._send_cors()
-                        self.end_headers()
-                        self.wfile.write(resp)
-                        return
-
-                self.send_response(404)
-                self.end_headers()
-
-            def do_HEAD(self):
-                self.send_response(200)
-                self.end_headers()
-
-            def log_message(self, format, *args):
-                return
-
-        server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
-        t = threading.Thread(target=server.serve_forever, daemon=True)
-        t.start()
-        logger.info("🌐 Health-сервер и API синхронизации запущены на порту %s", port)
-    except Exception as exc:
-        logger.warning("Не удалось запустить health-сервер: %s", exc)
 
 
 def main():

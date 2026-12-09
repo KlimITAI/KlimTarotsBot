@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=58" />
+  <link rel="stylesheet" href="./css/styles.css?v=59" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -212,6 +212,18 @@
           </button>
         </div>
         <div class="top-bar-actions">
+          <button class="icon-btn icon-btn-compact" id="btn-sound-toggle" aria-label="Звук и музыка" title="Звук в 1 тап">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" stroke-linejoin="round"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" stroke-linecap="round"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" stroke-linecap="round"/>
+            </svg>
+            <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" stroke-linejoin="round"/>
+              <line x1="23" y1="9" x2="17" y2="15" stroke-linecap="round"/>
+              <line x1="17" y1="9" x2="23" y2="15" stroke-linecap="round"/>
+            </svg>
+          </button>
           <button class="icon-btn icon-btn-compact" id="btn-settings" aria-label="Настройки" title="Настройки">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <circle cx="12" cy="12" r="3.2"/>
@@ -634,12 +646,19 @@
         <section id="view-history" class="subview">
           <div class="view-intro row-between">
             <div>
-              <h2>История гаданий</h2>
-              <p>Ваши сохранённые расклады</p>
+              <h2>Дневник раскладов</h2>
+              <p id="history-sub-label">Архив гаданий с проверкой прогнозов</p>
             </div>
             <button class="chip-danger-btn hidden" id="btn-clear-history">Очистить</button>
           </div>
+          <div class="pill-tabs" id="history-filter-tabs">
+            <button type="button" class="pill-tab active" data-hist-filter="all">Все</button>
+            <button type="button" class="pill-tab" data-hist-filter="hit">✅ Сбылось</button>
+            <button type="button" class="pill-tab" data-hist-filter="partial">⚡ Частично</button>
+            <button type="button" class="pill-tab" data-hist-filter="miss">❌ Мимо</button>
+          </div>
           <div class="history-list" id="history-list"></div>
+          <div id="history-locked-banner" class="history-locked-banner hidden"></div>
         </section>
 
         <!-- ── VIEW 9: PSYCHOLOGY & TAROT GUIDE ── -->
@@ -667,31 +686,45 @@
           <div class="psych-guides-list" id="psych-guides-list"></div>
         </section>
 
-        <!-- ── VIEW 10: ZODIAC COMPATIBILITY ── -->
+        <!-- ── VIEW 10: ZODIAC + TAROT COMPATIBILITY ── -->
         <section id="view-compat" class="subview">
           <div class="view-intro">
-            <h2>Совместимость знаков</h2>
-            <p>Выберите свой знак и знак партнёра — сравним стихии, % союза и карту-талисман</p>
+            <h2>Совместимость · Таро и Зодиак</h2>
+            <p>Синтез стихий, Аркана личности по дате рождения и расклада из 3 карт — без приукрашивания</p>
+          </div>
+
+          <div class="compat-context-row" id="compat-context-row">
+            <button type="button" class="compat-ctx-pill active" data-compat-ctx="love">❤️ Любовь</button>
+            <button type="button" class="compat-ctx-pill" data-compat-ctx="business">💼 Бизнес</button>
+            <button type="button" class="compat-ctx-pill" data-compat-ctx="friendship">🤝 Дружба</button>
           </div>
 
           <div class="compat-picker-block">
             <div class="compat-picker-head">
-              <span class="field-label" style="margin:0;">Ваш знак зодиака</span>
+              <span class="field-label" style="margin:0;">1. Вы (знак + дата для Аркана)</span>
               <span class="compat-selected-tag" id="compat-label-a">♈ Овен</span>
+            </div>
+            <div class="compat-inputs-row">
+              <input type="text" id="compat-name-a" class="glass-input compat-input" placeholder="Имя (необязательно)" maxlength="32" />
+              <input type="date" id="compat-date-a" class="glass-input compat-input compat-date" aria-label="Дата рождения 1" />
             </div>
             <div class="zodiac-grid" id="zodiac-grid-a"></div>
           </div>
 
           <div class="compat-picker-block">
             <div class="compat-picker-head">
-              <span class="field-label" style="margin:0;">Знак партнёра</span>
+              <span class="field-label" style="margin:0;">2. Партнёр (знак + дата для Аркана)</span>
               <span class="compat-selected-tag" id="compat-label-b">♌ Лев</span>
+            </div>
+            <div class="compat-inputs-row">
+              <input type="text" id="compat-name-b" class="glass-input compat-input" placeholder="Имя партнёра (необязательно)" maxlength="32" />
+              <input type="date" id="compat-date-b" class="glass-input compat-input compat-date" aria-label="Дата рождения 2" />
             </div>
             <div class="zodiac-grid" id="zodiac-grid-b"></div>
           </div>
 
           <button class="btn-fusion-primary" id="btn-calc-compat" style="width:100%;margin:4px 0 18px;">
-            <span>Узнать совместимость</span>
+            <span>Вытянуть 3 карты и разобрать союз</span>
             <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -1301,12 +1334,36 @@
     </div>
   </div>
 
+  <!-- 🎨 Stories / Share Reading Card Modal -->
+  <div id="share-card-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Карточка для Stories и пересылки">
+    <div class="modal-sheet share-card-sheet">
+      <div class="modal-handle"></div>
+      <button type="button" class="modal-close" id="btn-close-share-modal" aria-label="Закрыть">✕</button>
+      <div class="share-modal-head">
+        <h3>Карточка для Stories</h3>
+        <p>Готовый визуал 9:16 с вашим раскладом и водяным знаком @MysticalTarotKlimBot</p>
+      </div>
+      <div class="share-preview-wrap" id="share-preview-wrap">
+        <canvas id="share-card-canvas" width="1080" height="1920"></canvas>
+      </div>
+      <div class="share-modal-actions">
+        <button type="button" class="btn-fusion-primary" id="btn-share-image-native">
+          <span>✨ Поделиться картинкой</span>
+        </button>
+        <div class="result-secondary-row">
+          <button type="button" class="btn-glass-secondary" id="btn-share-download">📥 Скачать PNG</button>
+          <button type="button" class="btn-glass-secondary" id="btn-share-text-only">📋 Текстом</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
   <!-- Audio preload for zero-latency burst sound -->
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=58"></script>
+  <script type="module" src="./js/app.js?v=59"></script>
 </body>
 </html>

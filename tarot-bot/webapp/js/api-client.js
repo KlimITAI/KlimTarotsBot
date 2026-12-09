@@ -22,10 +22,27 @@ function resolveApiBase() {
 }
 
 const API_BASE = resolveApiBase();
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 14000;
 
 function getInitData() {
   return window.Telegram?.WebApp?.initData || '';
+}
+
+function getBotSignedAuth() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qUid = params.get('uid');
+    const qTs = params.get('ts');
+    const qSig = params.get('sig');
+    if (qUid && qTs && qSig) {
+      const token = `${qUid}.${qTs}.${qSig}`;
+      try { sessionStorage.setItem('klim_tarot_bot_auth', token); } catch (_) {}
+      return token;
+    }
+    const cached = sessionStorage.getItem('klim_tarot_bot_auth');
+    if (cached && cached.split('.').length === 3) return cached;
+  } catch (_) {}
+  return '';
 }
 
 function getFallbackUid() {
@@ -34,8 +51,6 @@ function getFallbackUid() {
     if (u && u.id) return String(u.id);
     const qs = new URLSearchParams(window.location.search).get('uid');
     if (qs) return qs;
-    const cached = localStorage.getItem('klim_tarot_uid');
-    if (cached) return cached;
   } catch (_) {}
   return '';
 }
@@ -45,6 +60,7 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const initData = getInitData();
+  const botAuth = getBotSignedAuth();
   const uid = getFallbackUid();
 
   const headers = {
@@ -53,6 +69,8 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   if (initData) {
     headers['Authorization'] = `tma ${initData}`;
     headers['X-Telegram-Init-Data'] = initData;
+  } else if (botAuth) {
+    headers['X-Bot-Auth'] = botAuth;
   }
   if (uid) {
     headers['X-Dev-User-Id'] = uid;
@@ -62,7 +80,9 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   }
 
   const sep = path.includes('?') ? '&' : '?';
-  const url = uid ? `${API_BASE}${path}${sep}uid=${encodeURIComponent(uid)}` : `${API_BASE}${path}`;
+  const url = uid && !initData && !botAuth
+    ? `${API_BASE}${path}${sep}uid=${encodeURIComponent(uid)}`
+    : `${API_BASE}${path}`;
 
   try {
     const res = await fetch(url, {
@@ -75,7 +95,7 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
     if (!res.ok) {
       const err = new Error(data.message || data.error || `HTTP ${res.status}`);
       err.status = res.status;
-      err.code = data.error || 'http_error';
+      err.code = data.code || data.error || 'http_error';
       err.data = data;
       throw err;
     }
@@ -103,12 +123,20 @@ export function apiAskOracle(payload) {
   return request('POST', '/api/draw/oracle', payload);
 }
 
-export function apiGetHistory() {
-  return request('GET', '/api/history');
+export function apiGetHistory(offset = 0) {
+  return request('GET', `/api/history?offset=${encodeURIComponent(offset)}`);
+}
+
+export function apiUpdateHistoryNote(readingId, outcome, note = '') {
+  return request('PATCH', `/api/history/${encodeURIComponent(readingId)}`, { outcome, note });
 }
 
 export function apiClearHistory() {
   return request('DELETE', '/api/history');
+}
+
+export function apiCompatAnalyze(payload) {
+  return request('POST', '/api/compat/analyze', payload);
 }
 
 export function apiSpinWheel() {
@@ -123,10 +151,14 @@ export function apiGetPaymentPlans() {
   return request('GET', '/api/payments/plans');
 }
 
+export function apiPaymentStatus() {
+  return request('GET', '/api/payments/status');
+}
+
 export function apiCheckPromo(code) {
   return request('POST', '/api/payments/check-promo', { code });
 }
 
 export function apiCreateInvoice({ plan, method = 'rub', promoCode = '' }) {
-  return request('POST', '/api/payments/create-invoice', { plan, method, promoCode }, 18000);
+  return request('POST', '/api/payments/create-invoice', { plan, method, promoCode }, 20000);
 }

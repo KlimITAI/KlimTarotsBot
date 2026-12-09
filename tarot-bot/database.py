@@ -108,10 +108,25 @@ def init_db(db_path: Path | None = None) -> None:
                 cards_json TEXT NOT NULL,
                 synthesis_json TEXT DEFAULT '{}',
                 source TEXT DEFAULT 'bot',
+                outcome TEXT DEFAULT '',
+                note TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             )
             """
         )
+        reading_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(readings_history)").fetchall()
+        }
+        for col, ddl in {
+            "outcome": "ALTER TABLE readings_history ADD COLUMN outcome TEXT DEFAULT ''",
+            "note": "ALTER TABLE readings_history ADD COLUMN note TEXT DEFAULT ''",
+        }.items():
+            if col not in reading_cols:
+                try:
+                    conn.execute(ddl)
+                except Exception:
+                    pass
 
         conn.execute(
             """
@@ -149,6 +164,17 @@ def init_db(db_path: Path | None = None) -> None:
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_bonuses (
+                user_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                until_ts REAL NOT NULL,
+                PRIMARY KEY (user_id, kind)
+            )
+            """
+        )
+
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_last_seen ON users(last_seen DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_events_user_ts ON events(user_id, ts DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_events_action ON events(action)")
@@ -156,7 +182,26 @@ def init_db(db_path: Path | None = None) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_subs_expires ON subscriptions(expires_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)")
 
+    prune_events()
     logger.info("📦 База данных SQLite успешно инициализирована (WAL-режим активен)")
+
+
+_EVENT_INSERTS = 0
+
+
+def prune_events(keep: int | None = None, db_path: Path | None = None) -> int:
+    """Ограничивает размер журнала событий, чтобы диск не раздувался."""
+    limit = keep or config.EVENTS_KEEP
+    try:
+        with get_conn(db_path) as conn:
+            cur = conn.execute(
+                "DELETE FROM events WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM events) - ?",
+                (limit,),
+            )
+            return cur.rowcount or 0
+    except Exception as exc:
+        logger.warning("prune_events: %s", exc)
+        return 0
 
 
 def upsert_user(
@@ -201,9 +246,13 @@ def log_user_event(
             INSERT INTO events (ts, user_id, username, first_name, action, detail)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (now_iso, user_id, clean_username, clean_first_name, action, detail or ""),
+            (now_iso, user_id, clean_username, clean_first_name, str(action)[:80], str(detail or "")[:200]),
         )
     upsert_user(user_id, clean_username, clean_first_name, db_path)
+    global _EVENT_INSERTS
+    _EVENT_INSERTS += 1
+    if _EVENT_INSERTS % 300 == 0:
+        prune_events(db_path=db_path)
 
 
 def is_user_banned(user_id: int, db_path: Path | None = None) -> bool:
@@ -269,6 +318,42 @@ def mark_cooldown(
             """,
             (user_id, kind, now),
         )
+
+
+def claim_cooldown(
+    user_id: int,
+    kind: str,
+    db_path: Path | None = None,
+) -> int:
+    """
+    Атомарно «занимает» окно действия (защита от race condition: два одновременных запроса
+    не могут оба пройти). Возвращает 0, если действие разрешено, иначе оставшиеся секунды.
+    """
+    if user_id == config.OWNER_TELEGRAM_ID:
+        return 0
+    limit = config.COOLDOWNS_SEC.get(kind, 0)
+    if not limit:
+        return 0
+    now = time.time()
+    with get_conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT last_ts FROM cooldowns WHERE user_id = ? AND kind = ?",
+            (user_id, kind),
+        ).fetchone()
+        if row:
+            rem = int(limit - (now - float(row["last_ts"])))
+            if rem > 0:
+                return rem
+        conn.execute(
+            """
+            INSERT INTO cooldowns (user_id, kind, last_ts)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id, kind) DO UPDATE SET last_ts = excluded.last_ts
+            """,
+            (user_id, kind, now),
+        )
+    return 0
 
 
 def get_all_cooldowns_ms(
@@ -366,24 +451,48 @@ def save_reading(
                 now_iso,
             ),
         )
+        _prune_user_readings(conn, user_id)
         return int(cur.lastrowid or 0)
+
+
+def _prune_user_readings(conn, user_id: int) -> None:
+    conn.execute(
+        """
+        DELETE FROM readings_history
+        WHERE user_id = ? AND id NOT IN (
+            SELECT id FROM readings_history WHERE user_id = ? ORDER BY id DESC LIMIT ?
+        )
+        """,
+        (user_id, user_id, config.READINGS_KEEP_PER_USER),
+    )
+
+
+def count_user_history(user_id: int, db_path: Path | None = None) -> int:
+    with get_conn(db_path) as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM readings_history WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    return int(row[0]) if row else 0
 
 
 def get_user_history(
     user_id: int,
     limit: int = config.HISTORY_LIMIT,
     db_path: Path | None = None,
+    offset: int = 0,
 ) -> list[dict]:
     with get_conn(db_path) as conn:
         rows = conn.execute(
             """
-            SELECT id, spread_key, spread_name, friend_name, question, cards_json, synthesis_json, source, created_at
+            SELECT id, spread_key, spread_name, friend_name, question, cards_json, synthesis_json,
+                   source, COALESCE(outcome, '') AS outcome, COALESCE(note, '') AS note, created_at
             FROM readings_history
             WHERE user_id = ?
             ORDER BY id DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """,
-            (user_id, limit),
+            (user_id, limit, max(0, int(offset))),
         ).fetchall()
     out = []
     for r in rows:
@@ -391,6 +500,13 @@ def get_user_history(
             cards = json.loads(r["cards_json"])
         except (json.JSONDecodeError, TypeError):
             cards = []
+        raw_synth = r["synthesis_json"] or ""
+        synthesis = None
+        if isinstance(raw_synth, str) and raw_synth.strip().startswith("{"):
+            try:
+                synthesis = json.loads(raw_synth)
+            except (json.JSONDecodeError, TypeError):
+                synthesis = None
         out.append({
             "id": r["id"],
             "spreadKey": r["spread_key"],
@@ -398,10 +514,38 @@ def get_user_history(
             "friendName": r["friend_name"],
             "question": r["question"] or "",
             "cards": cards,
+            "synthesis": synthesis,
             "source": r["source"],
+            "outcome": r["outcome"] or "",
+            "note": r["note"] or "",
             "time": r["created_at"],
         })
     return out
+
+
+_ALLOWED_OUTCOMES = {"", "hit", "partial", "miss"}
+
+
+def update_reading_note(
+    user_id: int,
+    reading_id: int,
+    outcome: str = "",
+    note: str = "",
+    db_path: Path | None = None,
+) -> bool:
+    """Обновляет отметку сбываемости и заметку дневника для расклада пользователя."""
+    clean_outcome = outcome if outcome in _ALLOWED_OUTCOMES else ""
+    clean_note = (note or "").strip()[:500]
+    with get_conn(db_path) as conn:
+        cur = conn.execute(
+            """
+            UPDATE readings_history
+            SET outcome = ?, note = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (clean_outcome, clean_note, int(reading_id), int(user_id)),
+        )
+        return cur.rowcount > 0
 
 
 def clear_user_history(user_id: int, db_path: Path | None = None) -> int:
@@ -449,6 +593,73 @@ def record_wheel_spin(
     }
 
 
+def try_wheel_spin(
+    user_id: int,
+    shards_delta: int = 0,
+    db_path: Path | None = None,
+) -> tuple[bool, dict]:
+    """
+    Атомарно: проверяет кулдаун и начисляет осколки в одной транзакции.
+    Две параллельные команды «Вращать» не могут начислить приз дважды.
+    Возвращает (принято, {shards, wheel_cooldown_ms}).
+    """
+    now = time.time()
+    cooldown = config.WHEEL_COOLDOWN_SEC
+    is_owner = user_id == config.OWNER_TELEGRAM_ID
+    with get_conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT shards, wheel_last_spin FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            conn.execute(
+                "INSERT INTO users (user_id, first_seen, last_seen, shards, wheel_last_spin) VALUES (?, ?, ?, 0, 0)",
+                (user_id, datetime.now(config.MSK_TZ).isoformat(), datetime.now(config.MSK_TZ).isoformat()),
+            )
+            cur_shards, last_spin = 0, 0.0
+        else:
+            cur_shards = int(row["shards"] or 0)
+            last_spin = float(row["wheel_last_spin"] or 0.0)
+
+        if not is_owner and last_spin > 0 and (now - last_spin) < cooldown:
+            rem_ms = int((cooldown - (now - last_spin)) * 1000)
+            return False, {"shards": cur_shards, "wheel_cooldown_ms": max(0, rem_ms)}
+
+        new_shards = max(0, cur_shards + int(shards_delta))
+        conn.execute(
+            "UPDATE users SET wheel_last_spin = ?, shards = ? WHERE user_id = ?",
+            (now, new_shards, user_id),
+        )
+    return True, {"shards": new_shards, "wheel_cooldown_ms": 0 if is_owner else cooldown * 1000}
+
+
+def grant_bonus(user_id: int, kind: str, duration_sec: int, db_path: Path | None = None) -> float:
+    """Выдаёт временный бонус (Хранится на сервере — нельзя продлить правкой localStorage)."""
+    until = time.time() + duration_sec
+    with get_conn(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO user_bonuses (user_id, kind, until_ts) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, kind) DO UPDATE SET until_ts = excluded.until_ts
+            """,
+            (user_id, kind, until),
+        )
+    return until
+
+
+def get_active_bonuses(user_id: int, db_path: Path | None = None) -> dict[str, int]:
+    """Активные бонусы {kind: until_ms}. Заодно очищает истекшие записи."""
+    now = time.time()
+    with get_conn(db_path) as conn:
+        conn.execute("DELETE FROM user_bonuses WHERE until_ts <= ?", (now,))
+        rows = conn.execute(
+            "SELECT kind, until_ts FROM user_bonuses WHERE user_id = ? AND until_ts > ?",
+            (user_id, now),
+        ).fetchall()
+    return {r["kind"]: int(float(r["until_ts"]) * 1000) for r in rows}
+
+
 def spend_shards_for_pro(
     user_id: int,
     cost: int = config.SHARDS_FOR_PRO,
@@ -464,13 +675,18 @@ def spend_shards_for_pro(
 
 
 def get_referral_leaderboard(limit: int = 10, db_path: Path | None = None) -> list[dict]:
+    # Считаем по таблице referrals (раньше счётчик users.referrals_count никогда не увеличивался — рейтинг был пуст)
     with get_conn(db_path) as conn:
         rows = conn.execute(
             """
-            SELECT user_id, username, first_name, COALESCE(referrals_count, 0) AS ref_cnt
-            FROM users
-            WHERE referrals_count > 0
-            ORDER BY referrals_count DESC, user_id ASC
+            SELECT r.referrer_id AS user_id,
+                   COALESCE(u.username, '') AS username,
+                   COALESCE(u.first_name, '') AS first_name,
+                   COUNT(*) AS ref_cnt
+            FROM referrals r
+            LEFT JOIN users u ON u.user_id = r.referrer_id
+            GROUP BY r.referrer_id
+            ORDER BY ref_cnt DESC, r.referrer_id ASC
             LIMIT ?
             """,
             (limit,),

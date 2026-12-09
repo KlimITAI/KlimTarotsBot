@@ -49,7 +49,7 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=58"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=59"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 
 PROMO_VIDEO_PUBLIC_URL = os.environ.get(
@@ -74,8 +74,43 @@ COOLDOWNS_SEC = {
     "friend": int(os.environ.get("COOLDOWN_FRIEND_SEC", str(10 * 60))),
 }
 
-WHEEL_COOLDOWN_SEC = int(os.environ.get("WHEEL_COOLDOWN_SEC", str(24 * 3600)))
+# Колесо Фортуны: 5 часов между вращениями (совпадает с текстом интерфейса)
+WHEEL_COOLDOWN_SEC = int(os.environ.get("WHEEL_COOLDOWN_SEC", str(5 * 3600)))
+# Длительность временных PRO-бонусов из Колеса (Теневой аркан / Баланс стихий)
+WHEEL_BONUS_SEC = int(os.environ.get("WHEEL_BONUS_SEC", str(30 * 60)))
 SHARDS_FOR_PRO = 5
 SHARDS_PRO_DAYS = 2
 REFERRAL_PRO_DAYS = 2
 HISTORY_LIMIT = 25
+
+# Архив раскладов: бесплатно — последние N, PRO — расширенная история
+FREE_HISTORY_LIMIT = int(os.environ.get("FREE_HISTORY_LIMIT", "5"))
+PRO_HISTORY_LIMIT = int(os.environ.get("PRO_HISTORY_LIMIT", "100"))
+
+# Безопасность: initData живёт не дольше суток; небезопасный вход по uid выключен.
+# ALLOW_INSECURE_UID=1 включайте ТОЛЬКО для локальной отладки.
+INITDATA_MAX_AGE_SEC = int(os.environ.get("INITDATA_MAX_AGE_SEC", str(24 * 3600)))
+ALLOW_INSECURE_UID = os.environ.get("ALLOW_INSECURE_UID", "0").strip().lower() in ("1", "true", "yes")
+
+# Хранение логов: не даём таблице events разрастаться бесконечно
+EVENTS_KEEP = int(os.environ.get("EVENTS_KEEP", "5000"))
+READINGS_KEEP_PER_USER = int(os.environ.get("READINGS_KEEP_PER_USER", "100"))
+
+# Реферальные бонусы: не более N начислений одному пригласившему
+REFERRAL_MAX_REWARDS = int(os.environ.get("REFERRAL_MAX_REWARDS", "30"))
+
+
+def _parse_promos(raw: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for part in (raw or "").split(","):
+        if ":" not in part:
+            continue
+        code, _, pct = part.partition(":")
+        code, pct = code.strip().upper(), pct.strip()
+        if code and pct.isdigit() and 0 < int(pct) <= 90:
+            out[code] = int(pct)
+    return out
+
+
+# Промокоды задаются на сервере (env PROMO_CODES="CODE:15,OTHER:10") и НИКОГДА не светятся во фронтенде.
+PROMO_CODES: dict[str, int] = _parse_promos(os.environ.get("PROMO_CODES", "FORTUNA25:25,TAROT15:15,KLIM10:10"))

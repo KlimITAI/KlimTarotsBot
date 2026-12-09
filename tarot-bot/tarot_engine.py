@@ -26,37 +26,37 @@ SPREADS: dict[str, dict] = {s["key"]: s for s in SPREADS_LIST}
 CATEGORIES: list[dict] = _CATALOG["categories"]
 POSITION_LEADS: dict[str, str] = _CATALOG["position_leads"]
 
-# 🥠 Печенье судьбы / Личные предсказания от карт Таро
+# Печенье судьбы / Короткие трезвые тезисы от карт Таро (без лести и шаблонных обещаний)
 FORTUNE_PREDICTIONS: list[str] = [
-    "✨ Карты шепчут: сегодняшнее маленькое решение приведёт к большому счастливому повороту событий. Доверьтесь первому порыву!",
-    "🌱 Энергия Императрицы с вами: всё, во что вы вложите заботу и внимание сегодня, принесёт щедрые и радостные плоды.",
-    "☀️ Аркан Солнце озаряет ваш путь: сомнение, тревожившее вас последние дни, растает как утренний туман до заката.",
-    "🗝️ Маг напоминает: все нужные инструменты и внутренние ресурсы уже в ваших руках. Перестаньте сомневаться — начните!",
-    "🌊 Мудрость Воды: отпустите излишний контроль в одном незначительном вопросе. Позвольте миру приятно удивить вас сегодня.",
-    "🍀 Колесо Фортуны поворачивается в вашу пользу: ждите неожиданного тёплого сообщения или счастливой случайной встречи!",
-    "🕊️ Аркан Мир: сделайте глубокий вдох и отпустите недавнее напряжение. Ситуация складывается самым гармоничным образом.",
-    "💎 Карта Силы: вы гораздо сильнее и выносливее, чем вам кажется. Любое препятствие сегодня окажется лишь ступенькой вверх.",
-    "🔮 Верховная Жрица говорит: обратите внимание на сегодняшний сон или знак — Вселенная передаёт вам важную подсказку.",
-    "🕯️ Отшельник дарит ясность: всего 10 минут тишины наедине с собой сегодня откроют верный ответ на давний вопрос.",
-    "⚡ Башня освобождает пространство: если какие-то планы изменились — радуйтесь, судьба расчищает место для лучшего!",
-    "🍷 Туз Кубков переполнен любовью: проявите искреннее душевное тепло, и оно вернётся к вам стократной поддержкой.",
-    "⚔️ Туз Мечей приносит кристальную ясность: сегодня вы увидите истинную суть ситуации без иллюзий и лишних сомнений.",
-    "🪙 Туз Пентаклей стучится в дверь: новая материальная возможность уже рядом, проявите практичность и сделайте шаг.",
-    "🔥 Рыцарь Жезлов зажигает огонь: смелая идея ждёт воплощения. Действуйте решительно, удача на стороне смелых!",
-    "🌟 Аркан Звезда: ваш внутренний свет ведёт вас в верном направлении. До заветной мечты осталось гораздо меньше, чем кажется.",
-    "🦋 Умеренность дарит внутренний покой: буря улеглась, наступает период гармонии, исцеления и душевного равновесия.",
-    "🧭 Шут зовёт в новое приключение: позвольте себе лёгкость и непосредственность сегодня — день полон чистой магии!",
-    "🌺 Влюблённые благословляют выбор: выбирайте то, к чему искренне тянется сердце, а не то, что диктует страх.",
-    "⚖️ Справедливость на вашей стороне: правда и порядок восторжествуют. Сохраняйте внутреннее достоинство и покой.",
-    "💫 Колесница несёт к победе: направьте энергию в одну главную цель, не распыляясь, и триумф будет за вами!",
-    "🌙 Луна раскрывает интуицию: доверяйте не словам, а своим глубинным ощущениям — внутренний компас не ошибётся.",
-    "🌾 Восьмёрка Пентаклей: мастерство растёт с каждым днём. Труд, вложенный с душой, скоро принесёт заслуженное признание.",
-    "🎉 Четвёрка Жезлов: повод для праздника и радости уже на пороге. Разделите приятные моменты с теми, кто вам дорог!"
+    "🧭 Сегодня маленькое конкретное решение даст больший эффект, чем долгие раздумья. Проверьте факты перед первым шагом.",
+    "🌿 Энергия Императрицы: окупается только то, во что вы реально вложили время и ресурсы, а не пустые надежды.",
+    "☀️ Аркан Солнце: туман рассеивается — самое время вскрыть условия сделки или разговора и расставить точки над «и».",
+    "🗝️ Маг напоминает: инструментов достаточно уже сейчас, дело не в «неподходящем моменте», а в вашей дисциплине.",
+    "🌊 Сбавьте гиперконтроль там, где от вас ничего не зависит, и направьте силы на то, что можете изменить сегодня.",
+    "🎡 Колесо крутится быстро: окно возможностей откроется ненадолго — будьте готовы ответить действием сразу.",
+    "🌍 Аркан Мир: закройте один висящий хвост, который давно тянет фоновое внимание — это сразу вернёт ресурс.",
+    "🦁 Сила: давление и конфликт решатся выдержкой и холодным тоном, а не попыткой продавить ситуацию силой.",
+    "🔮 Жрица: не торопитесь с выводами по первому впечатлению — важная деталь сейчас скрыта за недосказанностью.",
+    "🕯️ Отшельник: 15 минут в тишине без чужих мнений покажут, где вы действуете из страха, а где из реального расчёта.",
+    "⚡ Башня: если план треснул сейчас — не пытайтесь латать иллюзию, зафиксируйте потери и перестройте подход.",
+    "🍷 Туз Кубков: искренний разговор сегодня снимет напряжение быстрее, чем попытки угадать чужие мотивы.",
+    "⚔️ Туз Мечей: отсеките лишние компромиссы — прямой и немного жёсткий ответ сэкономит вам недели.",
+    "🪙 Туз Пентаклей: присмотритесь к практическому предложению — выгода рядом, но требует трезвой сметы.",
+    "🔥 Рыцарь Жезлов: запал есть, но без чёткого маршрута импульс сгорит к вечеру — запишите 2 конкретных шага.",
+    "⭐ Звезда: быстрых чудес не будет, зато выдержанная стратегия на дистанции даст устойчивый результат.",
+    "🦋 Умеренность: не рубите с плеча на эмоциях — переждите пик суеты и собирайте факты.",
+    "🃏 Шут: смелость хороша, когда посчитана цена ошибки; шаг в новое требует запасного плана.",
+    "🌺 Влюблённые: придётся выбрать одно и отказаться от второго — сидеть на двух стульях больше не выйдет.",
+    "⚖️ Справедливость: всё вернётся ровно по вложенным усилиям — перепроверьте договорённости и свою долю ответственности.",
+    "🚀 Колесница: распыление на три задачи сразу обнулит прогресс — сфокусируйтесь на одной главной цели дня.",
+    "🌙 Луна: половина вашей сегодняшней тревоги — домыслы; проверяйте слова делами, а не догадками.",
+    "🌾 Восьмёрка Пентаклей: сегодня выигрывает рутина и методичность, а не вдохновение раз в месяц.",
+    "🤝 Четвёрка Жезлов: закрепите достигнутое на бумаге или в деле, прежде чем праздновать финиш."
 ]
 
 
 def get_random_fortune_prediction() -> str:
-    """Возвращает случайное теплое предсказание-совет от карт Таро."""
+    """Возвращает короткое трезвое предсказание-тезис от карт Таро."""
     return random.choice(FORTUNE_PREDICTIONS)
 
 
@@ -156,30 +156,96 @@ def draw_cards(
     return [(card, random.random() < prob) for card in chosen]
 
 
+_CRISIS_IDS = {
+    "tower", "devil", "death", "hanged", "moon",
+    "swords_3", "swords_5", "swords_7", "swords_8", "swords_9", "swords_10",
+    "pentacles_5", "cups_5", "cups_7",
+}
+_CONFLICT_IDS = {"swords_5", "swords_7", "wands_5", "wands_7", "tower", "devil", "swords_3"}
+_STAGNATION_IDS = {"hanged", "swords_2", "swords_4", "swords_8", "cups_4", "pentacles_4", "pentacles_7", "cups_8"}
+_ILLUSION_IDS = {"moon", "cups_7", "swords_7", "fool", "devil", "high_priestess"}
+_RANK_NUM = {
+    "A": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
+    "8": 8, "9": 9, "10": 10, "P": 11, "Kt": 12, "Q": 13, "K": 14,
+}
+_MAJOR_ORDER = [
+    "fool", "magician", "high_priestess", "empress", "emperor", "hierophant",
+    "lovers", "chariot", "strength", "hermit", "wheel", "justice", "hanged",
+    "death", "temperance", "devil", "tower", "star", "moon", "sun", "judgement", "world",
+]
+
+
+def _card_kw(card: dict, reversed_card: bool) -> str:
+    src = card.get("reversed") if reversed_card else card.get("upright")
+    if not src:
+        return "неясный импульс"
+    return src.split(",")[0].strip().lower()
+
+
+def _card_numeric_value(card: dict) -> int:
+    cid = card.get("id", "")
+    if cid in _MAJOR_ORDER:
+        idx = _MAJOR_ORDER.index(cid)
+        return 22 if idx == 0 else idx
+    if "_" in cid:
+        suffix = cid.split("_", 1)[1]
+        return _RANK_NUM.get(suffix, 5)
+    return 5
+
+
+def _reduce_to_arcana(n: int) -> int:
+    val = abs(int(n))
+    if val == 0:
+        return 22
+    while val > 22:
+        val = sum(int(d) for d in str(val))
+    return val if val >= 1 else 22
+
+
+def _arcana_by_number(num: int) -> dict:
+    idx = 0 if num == 22 else max(1, min(21, num))
+    return CARD_BY_ID.get(_MAJOR_ORDER[idx], ALL_CARDS[0])
+
+
 def yes_no_verdict(card: dict, reversed_card: bool) -> tuple[str, str, str, str]:
-    """Возвращает (verdict_md, verdict_plain, verdict_class, energy_note)."""
+    """Возвращает (verdict_md, verdict_plain, verdict_class, energy_note) без фальшивого позитива."""
     weight = int(card.get("yes_weight", 0))
     if reversed_card:
         weight = -weight
+    kw = _card_kw(card, reversed_card)
+    cid = card.get("id", "")
+
     if weight > 0:
-        return (
-            "✅ *ДА*",
-            "ДА",
-            "verdict-yes",
-            "Карта несёт открытую, поддерживающую энергию — путь открыт.",
-        )
+        if cid in _CRISIS_IDS:
+            note = (
+                f"Положительный исход реален, но даётся высокой ценой ({kw}): "
+                "решение пройдёт через жёсткое отсечение лишнего."
+            )
+        else:
+            note = (
+                f"Перевес в сторону «ДА» за счёт фактора «{kw}». "
+                "Исход рабочий, но не терпит расхлябанности — проверяйте договорённости."
+            )
+        return "✅ *ДА*", "ДА", "verdict-yes", note
+
     if weight < 0:
-        return (
-            "❌ *НЕТ*",
-            "НЕТ",
-            "verdict-no",
-            "Карта предупреждает о препятствии или неверном моменте.",
-        )
+        if cid in _CONFLICT_IDS or cid in _CRISIS_IDS:
+            note = (
+                f"Жёсткий сигнал «НЕТ»: активен фактор «{kw}». "
+                "Игнорирование этого предупреждения сейчас приведёт к прямым потерям или конфликту."
+            )
+        else:
+            note = (
+                f"Перевес в сторону «НЕТ»: сценарий упирается в «{kw}». "
+                "При текущих условиях входить в это невыгодно."
+            )
+        return "❌ *НЕТ*", "НЕТ", "verdict-no", note
+
     return (
         "🔄 *ВОЗМОЖНО*",
         "ВОЗМОЖНО",
         "verdict-maybe",
-        "Исход не предопределён — многое зависит от вашего следующего шага.",
+        f"Жёсткого «да» или «нет» нет — точка равновесия «{kw}». Результат определит ваш следующий конкретный шаг, а не ожидание.",
     )
 
 
@@ -188,40 +254,158 @@ def get_position_lead(position: str) -> str:
     for key, phrase in POSITION_LEADS.items():
         if key in lower:
             return phrase
-    return "здесь открывается"
+    return "ключевой фактор позиции"
+
+
+def compute_spread_extras(
+    drawn: list[tuple[dict, bool]],
+    pool_cards: list[dict] | None = None,
+) -> dict:
+    """Считает теневую карту (дно колоды), баланс 4 стихий и квинтэссенцию для PRO и временных бонусов."""
+    used_ids = {c["id"] for c, _ in drawn}
+    candidates = [c for c in (pool_cards or ALL_CARDS) if c["id"] not in used_ids]
+    if not candidates:
+        candidates = ALL_CARDS
+    sh_card = random.choice(candidates)
+    sh_rev = random.random() < 0.38
+    sh_kw = _card_kw(sh_card, sh_rev)
+
+    suit_counts = {"wands": 0, "cups": 0, "swords": 0, "pentacles": 0, "major": 0}
+    for c, _ in drawn:
+        s = c.get("suit", "major")
+        if s in suit_counts:
+            suit_counts[s] += 1
+
+    el_diag = []
+    if suit_counts["swords"] > 0 and suit_counts["pentacles"] == 0:
+        el_diag.append("много анализа и тревожных сценариев, но нет земной опоры в виде плана или цифр")
+    if suit_counts["cups"] > 0 and suit_counts["swords"] == 0:
+        el_diag.append("эмоции полностью перевешивают трезвый расчёт")
+    if suit_counts["wands"] > 0 and suit_counts["cups"] == 0 and suit_counts["pentacles"] == 0:
+        el_diag.append("чистый напор без учёта ресурсов и последствий для отношений")
+    if suit_counts["pentacles"] > 0 and suit_counts["wands"] == 0:
+        el_diag.append("ставка на удержание и быт при дефиците смелости или нового импульса")
+    if not el_diag:
+        el_diag.append("энергии распределены без резкого перекоса — исход решает дисциплина")
+
+    total_val = sum(_card_numeric_value(c) for c, _ in drawn)
+    quint_num = _reduce_to_arcana(total_val)
+    quint_card = _arcana_by_number(quint_num)
+
+    return {
+        "shadowCard": {
+            "card": sh_card,
+            "reversed": sh_rev,
+            "note": (
+                f"За кадром работает фоновый фактор «{sh_card['name']}»"
+                f"{' (перевёрнутая)' if sh_rev else ''} — тема «{sh_kw}». "
+                f"{sh_card.get('advice', '')}"
+            ),
+        },
+        "elementsBalance": {
+            "counts": {
+                "Огонь (Жезлы)": suit_counts["wands"],
+                "Вода (Кубки)": suit_counts["cups"],
+                "Воздух (Мечи)": suit_counts["swords"],
+                "Земля (Пентакли)": suit_counts["pentacles"],
+                "Старшие Арканы": suit_counts["major"],
+            },
+            "diagnosis": "; ".join(el_diag).capitalize() + ".",
+        },
+        "quint": {
+            "number": quint_num,
+            "card": quint_card,
+            "note": (
+                f"Квинтэссенция расклада — Аркан {quint_card['num']} «{quint_card['name']}»: "
+                f"сухой итог ситуации сводится к «{_card_kw(quint_card, False)}». {quint_card.get('advice', '')}"
+            ),
+        },
+    }
+
+
+def _build_blind_spot(drawn: list[tuple[dict, bool]], suit_counts: dict[str, int], rev_count: int) -> str:
+    n = len(drawn)
+    illusions = [(c, r) for c, r in drawn if c["id"] in _ILLUSION_IDS]
+    stagnations = [(c, r) for c, r in drawn if c["id"] in _STAGNATION_IDS]
+    crises = [(c, r) for c, r in drawn if c["id"] in _CRISIS_IDS]
+
+    if illusions:
+        c, r = illusions[0]
+        return (
+            f"Слепая зона по карте «{c['name']}»{' (перевёрнутая)' if r else ''}: "
+            f"вы склонны додумывать мотивы или не замечать неудобные факты вокруг темы «{_card_kw(c, r)}». "
+            "Не принимайте желаемое за доказанное."
+        )
+    if stagnations:
+        c, r = stagnations[0]
+        return (
+            f"Скрытый саботаж в карте «{c['name']}»: промедление, уход в защиту или страх потерять привычный минимум («{_card_kw(c, r)}»). "
+            "Пассивность сейчас работает против вас."
+        )
+    if crises:
+        c, r = crises[0]
+        return (
+            f"Болевая точка — «{c['name']}» ({_card_kw(c, r)}): проблема уже назрела, а попытка сгладить углы или делать вид, что всё в порядке, лишь затягивает кризис."
+        )
+    if rev_count >= (n + 1) // 2:
+        return (
+            f"Сразу {rev_count} из {n} карт легли в перевёрнутом положении: вы блокируете естественное решение сомнениями, контролем или боязнью конфронтации."
+        )
+    if suit_counts["pentacles"] == 0 and suit_counts["swords"] >= 2:
+        return "Избыток мысленной жвачки и споров при отсутствии измеримого плана: вы тратите силы на прокрутку сценариев вместо действий."
+    return (
+        "Главный риск — самоуверенность и пропуск мелких условий: даже при сильных картах ошибка кроется в деталях, которые кажутся «незначительными»."
+    )
 
 
 def build_synthesis_structured(
     spread_name: str,
     positions: list[str],
     drawn: list[tuple[dict, bool]],
+    question: str = "",
 ) -> dict:
-    """Возвращает структурированный глубокий синтез {intro, arc, keyAdvice} для Mini App и бота."""
+    """Глубокий аналитический синтез расклада без сладкой лести и пустых утешений."""
     n = len(drawn)
     if n == 0:
-        return {"intro": "", "arc": "", "keyAdvice": ""}
+        return {"intro": "", "arc": "", "blindSpot": "", "keyAdvice": "", "tone": "pragmatic"}
+
+    q_prefix = f"По запросу «{question.strip()[:120]}»: " if (question and question.strip()) else ""
 
     if n == 1:
         card, rev = drawn[0]
-        kw = (card["reversed"] if rev else card["upright"]).split(",")[0].strip().lower()
-        intro = (
-            f"Аркан «{card['name']}» лёг в теневой (перевёрнутой) позиции. Это призыв не торопить внешние события, "
-            f"а обратить внимание на тему «{kw}» и внутренне перенастроиться."
-            if rev
-            else f"Аркан «{card['name']}» задаёт чистый прямой вектор. Ваша ключевая опора сейчас — «{kw}», "
-                 f"доверяйте естественному течению дел."
-        )
+        kw = _card_kw(card, rev)
+        is_heavy = card["id"] in _CRISIS_IDS or (rev and int(card.get("yes_weight", 0)) >= 0)
+        if is_heavy:
+            intro = (
+                f"{q_prefix}Выпал жёсткий сигнал — «{card['name']}»{' (перевёрнутая)' if rev else ''}. "
+                f"Ключевой узел сейчас: «{kw}». Ситуация требует не ожидания улучшений, а трезвой коррекции курса."
+            )
+            tone = "warning"
+        elif rev:
+            intro = (
+                f"{q_prefix}Аркан «{card['name']}» лёг перевёрнутым: импульс заторможен из-за фактора «{kw}». "
+                "Продвижение буксует, пока не устранена внутренняя или организационная ошибка."
+            )
+            tone = "sober"
+        else:
+            intro = (
+                f"{q_prefix}Аркан «{card['name']}» в прямой позиции фиксирует рабочий фактор «{kw}». "
+                "Опора есть, но результат зависит от вашей точности, а не от удачи."
+            )
+            tone = "direct"
         return {
             "intro": intro,
             "arc": card.get("story", ""),
+            "blindSpot": _build_blind_spot(drawn, {card.get("suit", "major"): 1, "wands": 0, "cups": 0, "swords": 0, "pentacles": 0}, 1 if rev else 0),
             "keyAdvice": card.get("advice", ""),
+            "tone": tone,
         }
 
     first_c, first_r = drawn[0]
     last_c, last_r = drawn[-1]
     middle = drawn[1:-1]
-    first_kw = (first_c["reversed"] if first_r else first_c["upright"]).split(",")[0].strip().lower()
-    last_kw = (last_c["reversed"] if last_r else last_c["upright"]).split(",")[0].strip().lower()
+    first_kw = _card_kw(first_c, first_r)
+    last_kw = _card_kw(last_c, last_r)
 
     suit_counts = {"major": 0, "wands": 0, "cups": 0, "swords": 0, "pentacles": 0}
     for c, _ in drawn:
@@ -230,86 +414,126 @@ def build_synthesis_structured(
             suit_counts[suit] += 1
 
     major_drawn = [c for c, _ in drawn if c["id"] in MAJOR_IDS]
+    heavy_cards = [
+        (c, r) for c, r in drawn
+        if c["id"] in _CRISIS_IDS or (r and c["id"] in {"sun", "world", "emperor", "justice", "lovers", "pentacles_10"})
+    ]
     rev_count = sum(1 for _, r in drawn if r)
-
     half_ceil = (n + 1) // 2
     forty_ceil = max(1, int(-(-n * 0.4 // 1)))
 
-    if len(major_drawn) >= half_ceil:
-        names = " и ".join(f"«{c['name']}»" for c in major_drawn)
+    tone = "pragmatic"
+    if len(heavy_cards) >= 2 or (heavy_cards and last_c["id"] in _CRISIS_IDS):
+        names = ", ".join(f"«{c['name']}»" for c, _ in heavy_cards[:3])
         intro = (
-            f"Ситуация носит судьбоносный, кармический характер: сразу {len(major_drawn)} из {n} карт — "
-            f"Старшие Арканы ({names}). Происходящее сейчас формирует ваш долгосрочный фундамент и не зависит от мелких случайностей."
+            f"{q_prefix}Расклад вскрывает жёсткое напряжение: в ключевых точках стоят {names}. "
+            "Ситуация не «рассосётся сама» — цена бездействия или самообмана сейчас выше, чем цена неприятного решения."
         )
+        tone = "warning"
+    elif len(major_drawn) >= half_ceil:
+        names = " и ".join(f"«{c['name']}»" for c in major_drawn[:3])
+        intro = (
+            f"{q_prefix}Высокая концентрация Старших Арканов ({len(major_drawn)} из {n}: {names}). "
+            "Вопрос упирается не в бытовые мелочи, а в системный перелом или базовые ценности, которые вы больше не можете откладывать."
+        )
+        tone = "sober"
+    elif suit_counts["swords"] >= forty_ceil:
+        intro = (
+            f"{q_prefix}Доминируют Мечи ({suit_counts['swords']} из {n}) — воздух, конфликт логик и жёсткие решения. "
+            "Придётся опираться на факты, ставить границы и отсекать то, что не выдерживает проверки реальностью."
+        )
+        tone = "sober"
     elif suit_counts["wands"] >= forty_ceil:
         intro = (
-            "В раскладе ярко доминирует стихия Огня (Жезлы) — импульс воли, амбиций и активных шагов. "
-            "Время сомнений прошло: ситуация ждёт от вас смелости, инициативы и прямого движения вперёд."
+            f"{q_prefix}Ведущая стихия — Огонь (Жезлы, {suit_counts['wands']} из {n}): высокий напор, амбиции или столкновение воль. "
+            "Инициатива даёт преимущество, только если за ней есть конкретный расчёт, а не импульсивность."
         )
     elif suit_counts["cups"] >= forty_ceil:
         intro = (
-            "Главенствует стихия Воды (Кубки) — сфера сердца, интуиции и искренних связей. "
-            "Ключ к ответу лежит не в сухих расчётах, а в вашем эмоциональном комфорте и доверии собственному чутью."
-        )
-    elif suit_counts["swords"] >= forty_ceil:
-        intro = (
-            "Ведущая энергия — стихия Воздуха (Мечи). Происходит ментальная трансформация: "
-            "пора отсечь лишние иллюзии, посмотреть правде в глаза и принять взвешенное, принципиальное решение."
+            f"{q_prefix}Преобладают Кубки ({suit_counts['cups']} из {n}): фокус на эмоциональной привязке, ожиданиях или иллюзиях. "
+            "Осторожнее: чувства сейчас искажают объективную оценку людей и сроков."
         )
     elif suit_counts["pentacles"] >= forty_ceil:
         intro = (
-            "Расклад опирается на стихию Земли (Пентакли) — материальные ресурсы, финансовую устойчивость и практический результат. "
-            "Фокус на стабильности, надёжности и пошаговом укреплении позиций."
+            f"{q_prefix}Опора на Пентакли ({suit_counts['pentacles']} из {n}): исход решают деньги, время, договоры и дисциплина. "
+            "Красивые обещания без материального подтверждения здесь веса не имеют."
         )
     elif rev_count >= half_ceil:
         intro = (
-            f"Большинство карт ({rev_count} из {n}) выпали в теневом (перевёрнутом) положении. "
-            "Это период внутренней настройки: видимая пауза на деле даёт вам шанс вовремя исправить скрытые ошибки."
+            f"{q_prefix}{rev_count} из {n} карт перевёрнуты — ресурс буксует или расходуется на внутреннее сопротивление. "
+            "Прежде чем давить на ситуацию снаружи, уберите сбой внутри процесса."
         )
+        tone = "sober"
     else:
         intro = (
-            "Перед вами сбалансированный полифоничный расклад: энергии распределены гармонично, "
-            "соединяя и практические действия, и искреннее эмоциональное участие."
+            f"{q_prefix}Карты распределены ровно, без единого перекоса: многое в этом сценарии не предопределено и зависит от того, какой рычаг вы нажмёте первым."
         )
 
-    first_pos_name = (positions[0] if positions else "Исходная точка").split("(")[0].strip()
-    last_pos_name = (positions[min(n - 1, len(positions) - 1)] if positions else "Итог").split("(")[0].strip()
+    first_pos = (positions[0] if positions else "Старт").split("(")[0].strip()
+    last_pos = (positions[min(n - 1, len(positions) - 1)] if positions else "Итог").split("(")[0].strip()
 
     middle_clause = ""
     if middle:
         mid_c, mid_r = middle[0]
-        mid_kw = (mid_c["reversed"] if mid_r else mid_c["upright"]).split(",")[0].strip().lower()
-        middle_clause = f" проходя через призму «{mid_c['name']}» ({mid_kw}),"
+        middle_clause = f" через узловую точку «{mid_c['name']}» ({_card_kw(mid_c, mid_r)})"
 
-    if first_r and not last_r:
+    last_negative = last_c["id"] in _CRISIS_IDS or last_r or int(last_c.get("yes_weight", 0)) < 0
+    if last_negative:
         arc = (
-            f"Сюжет начинается с преодоления («{first_c['name']}» в {first_pos_name}: {first_kw}), "
-            f"но{middle_clause} уверенно выводит вас к созидательному финалу «{last_c['name']}» "
-            f"({last_pos_name}: {last_kw}). Это сильная дуга освобождения от сложностей."
+            f"Динамика от позиции «{first_pos}» («{first_c['name']}»: {first_kw}){middle_clause} "
+            f"выводит к сложной точке в позиции «{last_pos}» — «{last_c['name']}» ({last_kw}). "
+            "Если оставить всё на автопилоте, финал принесёт просадку, разочарование или жёсткий разговор. Менять стратегию нужно до наступления этой точки."
         )
-    elif not first_r and last_r:
+    elif first_r or first_c["id"] in _CRISIS_IDS:
         arc = (
-            f"Старт уверенный («{first_c['name']}» в {first_pos_name}: {first_kw}), однако{middle_clause} "
-            f"завершающий аркан «{last_c['name']}» выпал перевёрнутым. Это совет: не форсируйте события на финише и перепроверьте детали."
-        )
-    elif last_c.get("yes_weight", 0) > 0 and not last_r:
-        arc = (
-            f"Вектор развивается последовательно и гармонично: от стартовой энергии «{first_c['name']}» ({first_kw})"
-            f"{middle_clause} к прямому успеху в позиции «{last_pos_name}» («{last_c['name']}»: {last_kw}). Путь свободен."
+            f"Вход в ситуацию тяжёлый («{first_c['name']}» в «{first_pos}»: {first_kw}), но связка{middle_clause} "
+            f"выводит в рабочую конструкцию «{last_c['name']}» ({last_pos}: {last_kw}). "
+            "Выход есть, но только через прохождение дискомфорта, а не его обход."
         )
     else:
         arc = (
-            f"Линия от «{first_c['name']}» ({first_kw}){middle_clause} к финальной позиции «{last_c['name']}» ({last_kw}) "
-            "советует действовать взвешенно, сохраняя внутреннее равновесие."
+            f"Вектор от «{first_c['name']}» ({first_kw}){middle_clause} к «{last_c['name']}» ({last_pos}: {last_kw}) "
+            "складывается логично: ресурс конвертируется в результат при сохранении темпа и контроля над рисками."
         )
 
+    blind_spot = _build_blind_spot(drawn, suit_counts, rev_count)
+
+    action_prefix = "Антикризисный шаг: " if tone == "warning" else "Практический шаг: "
     key_advice = last_c.get("advice", "")
     if last_r:
-        key_advice = f"Учтите теневой намёк карты «{last_c['name']}»: {last_kw}. {key_advice}"
-    elif first_c.get("advice") and first_c.get("advice") != last_c.get("advice"):
-        key_advice = f"{key_advice} Опирайтесь на силу «{first_c['name']}» ({first_kw})."
+        key_advice = f"{action_prefix}закройте риск по перевёрнутой «{last_c['name']}» ({last_kw}). {key_advice}"
+    elif first_c["id"] in _CRISIS_IDS or first_r:
+        key_advice = f"{action_prefix}разбейте узел в «{first_c['name']}» ({first_kw}) и действуйте по «{last_c['name']}». {key_advice}"
+    else:
+        key_advice = f"{action_prefix}{key_advice}"
 
-    return {"intro": intro, "arc": arc, "keyAdvice": key_advice}
+    return {
+        "intro": intro,
+        "arc": arc,
+        "blindSpot": blind_spot,
+        "keyAdvice": key_advice,
+        "tone": tone,
+    }
+
+
+def build_synthesis_text(
+    spread_name: str,
+    positions: list[str],
+    drawn: list[tuple[dict, bool]],
+    question: str = "",
+) -> str:
+    """Форматирует структурированный синтез для текстовых сообщений Telegram-бота."""
+    s = build_synthesis_structured(spread_name, positions, drawn, question=question)
+    parts = [f"🧠 *Аналитический разбор «{spread_name}»*\n"]
+    if s.get("intro"):
+        parts.append(f"• *Суть картины:* {s['intro']}")
+    if s.get("arc"):
+        parts.append(f"• *Вектор и связка карт:* {s['arc']}")
+    if s.get("blindSpot"):
+        parts.append(f"• *Слепая зона и риск:* {s['blindSpot']}")
+    if s.get("keyAdvice"):
+        parts.append(f"• *Что делать:* {s['keyAdvice']}")
+    return "\n\n".join(parts)
 
 
 def spin_fortune_wheel() -> dict:
@@ -326,6 +550,7 @@ def perform_spread_reading(
     question: str = "",
     deck_mode: str = "all",
     rev_prob: float = 0.5,
+    client_cards: list[dict] | None = None,
 ) -> dict:
     if spread_key == "custom_topic":
         spread_name = f"Своя тема: {custom_topic}" if custom_topic else "Расклад на свою тему"
@@ -339,10 +564,27 @@ def perform_spread_reading(
         desc = spread.get("desc", "")
         count = len(positions)
 
-    drawn_cards = draw_cards(n=count, deck_mode=deck_mode, rev_prob=rev_prob)
-    drawn_payload = [{"card": c, "reversed": r} for c, r in drawn_cards]
+    # Позволяет сохранить интерактивный выбор карт пользователем на клиенте, но валидирует ID по каталогу
+    validated_drawn: list[tuple[dict, bool]] = []
+    if client_cards and isinstance(client_cards, list):
+        seen = set()
+        for item in client_cards[:count]:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("cardId") or item.get("id") or "")
+            card_obj = CARD_BY_ID.get(cid)
+            if card_obj and cid not in seen:
+                seen.add(cid)
+                validated_drawn.append((card_obj, bool(item.get("reversed"))))
 
-    synthesis = build_synthesis_structured(spread_name, positions, drawn_cards)
+    if len(validated_drawn) == count:
+        drawn_cards = validated_drawn
+    else:
+        drawn_cards = draw_cards(n=count, deck_mode=deck_mode, rev_prob=rev_prob)
+
+    drawn_payload = [{"card": c, "reversed": r} for c, r in drawn_cards]
+    synthesis = build_synthesis_structured(spread_name, positions, drawn_cards, question=question)
+    extras = compute_spread_extras(drawn_cards)
 
     return {
         "spreadKey": spread_key,
@@ -351,6 +593,7 @@ def perform_spread_reading(
         "positions": positions,
         "drawn": drawn_payload,
         "synthesis": synthesis,
+        "extras": extras,
         "friendName": friend_name,
         "question": question,
     }
@@ -359,26 +602,262 @@ def perform_spread_reading(
 def perform_oracle(question: str = "") -> dict:
     drawn = draw_cards(n=1, deck_mode="all", rev_prob=0.35)
     card, reversed_card = drawn[0]
-    verdict, energy, lead, nuance = yes_no_verdict(card, reversed_card)
+    verdict_md, verdict_plain, verdict_class, energy_note = yes_no_verdict(card, reversed_card)
 
     return {
         "card": card,
         "reversed": reversed_card,
         "question": question,
         "verdict": {
-            "verdict": verdict,
-            "energy": energy,
-            "lead": lead,
-            "nuance": nuance,
+            "verdict": verdict_plain,
+            "verdictMd": verdict_md,
+            "verdictClass": verdict_class,
+            "energy": energy_note,
+            "advice": card.get("advice", ""),
         },
     }
 
 
 def spin_wheel_server() -> tuple[int, dict]:
-    """Выбирает выигрышный сектор Колеса Фортуны с учетом весов и возвращает сектор."""
+    """Выбирает выигрышный сектор Колеса Фортуны с учётом весов и возвращает сектор."""
     weights = [s.get("weight", 1.0) for s in WHEEL_SECTORS]
     idx = random.choices(range(len(WHEEL_SECTORS)), weights=weights, k=1)[0]
     sector = dict(WHEEL_SECTORS[idx])
     if sector.get("type") == "wisdom":
         sector["prediction"] = get_random_fortune_prediction()
     return idx, sector
+
+
+# ─── Продвинутый модуль «Совместимость» (Зодиак + Арканы личности + Таро) ─────────
+
+_ZODIAC_SIGNS = [
+    {"id": "aries", "name": "Овен", "icon": "♈", "element": "fire"},
+    {"id": "taurus", "name": "Телец", "icon": "♉", "element": "earth"},
+    {"id": "gemini", "name": "Близнецы", "icon": "♊", "element": "air"},
+    {"id": "cancer", "name": "Рак", "icon": "♋", "element": "water"},
+    {"id": "leo", "name": "Лев", "icon": "♌", "element": "fire"},
+    {"id": "virgo", "name": "Дева", "icon": "♍", "element": "earth"},
+    {"id": "libra", "name": "Весы", "icon": "♎", "element": "air"},
+    {"id": "scorpio", "name": "Скорпион", "icon": "♏", "element": "water"},
+    {"id": "sagittarius", "name": "Стрелец", "icon": "♐", "element": "fire"},
+    {"id": "capricorn", "name": "Козерог", "icon": "♑", "element": "earth"},
+    {"id": "aquarius", "name": "Водолей", "icon": "♒", "element": "air"},
+    {"id": "pisces", "name": "Рыбы", "icon": "♓", "element": "water"},
+]
+
+_EL_PAIR_DYNAMICS = {
+    ("fire", "fire"): (76, "Общий драйв и скорость: оба быстро загораются и не терпят болота.", "Борьба за власть и эго — оба хотят вести, но мало кто готов слушать."),
+    ("earth", "earth"): (83, "Прагматичная опора, предсказуемость в быту и финансах.", "Упрямство и накопление скрытых обид под видом «нормально всё»."),
+    ("air", "air"): (78, "Свободный диалог, лёгкость на подъём и общие интересы.", "Поверхностность и бегство в интеллектуализацию вместо реальной близости."),
+    ("water", "water"): (80, "Сильная эмпатия, считывание полутонов и эмоциональная глубина.", "Зеркальные перепады настроения, ревность и манипуляции молчанием."),
+    ("fire", "air"): (88, "Воздух раздувает Огонь: идеи сразу превращаются в действия и движение.", "Риск выгореть в обещаниях без бытового и финансового якоря."),
+    ("earth", "water"): (85, "Вода даёт гибкость, Земля — форму: одна из самых устойчивых связок.", "Земля кажется сухой и чёрствой, а Вода — чрезмерно ранимой."),
+    ("fire", "earth"): (54, "За счёт разницы темпов союз способен закрывать слабые места друг друга.", "Вечное трение: один требует немедленного рывка, второй — гарантий."),
+    ("air", "water"): (56, "Интерес к другому способу чувствовать и видеть мир.", "Разные языки: логика обесценивает чувства, эмоции кажутся иррациональными."),
+    ("fire", "water"): (58, "Мощная химия на контрасте: страсть, интрига, эмоциональный накал.", "Нестабильность — страсть легко превращается в ревность или взаимное выгорание."),
+    ("earth", "air"): (55, "Обучение: хаос идей структурируется общим делом.", "Недовольство: лёгкость воспринимается как безответственность, контроль — как занудство."),
+}
+
+_CTX_LABELS = {
+    "love": "романтического союза",
+    "business": "делового партнёрства",
+    "friendship": "дружеского союза",
+}
+
+
+def zodiac_idx_from_date(date_str: str | None) -> int | None:
+    if not date_str:
+        return None
+    clean = str(date_str).strip()
+    parts = None
+    try:
+        if "-" in clean:
+            seg = clean.split("-")
+            if len(seg) == 3 and len(seg[0]) == 4:
+                parts = (int(seg[1]), int(seg[2]))
+        elif "." in clean:
+            seg = clean.split(".")
+            if len(seg) >= 2:
+                parts = (int(seg[1]), int(seg[0]))
+    except (ValueError, TypeError):
+        return None
+    if not parts:
+        return None
+    m, d = parts
+    cutoffs = [
+        (1, 20, 9), (2, 19, 10), (3, 21, 11), (4, 20, 0), (5, 21, 1), (6, 21, 2),
+        (7, 23, 3), (8, 23, 4), (9, 23, 5), (10, 23, 6), (11, 22, 7), (12, 22, 8),
+    ]
+    for cm, cd, sign_i in cutoffs:
+        if m == cm and d < cd:
+            return sign_i
+        if m == cm and d >= cd:
+            return (sign_i + 1) % 12
+    return None
+
+
+def personality_arcana_num(date_str: str | None, sign_idx: int) -> int:
+    if date_str:
+        digits = [int(ch) for ch in str(date_str) if ch.isdigit()]
+        if digits:
+            return _reduce_to_arcana(sum(digits))
+    return ((sign_idx * 7 + 5) % 21) + 1
+
+
+def analyze_compatibility(
+    sign_a: int = 0,
+    sign_b: int = 4,
+    name_a: str = "",
+    date_a: str = "",
+    name_b: str = "",
+    date_b: str = "",
+    context: str = "love",
+    client_cards: list[dict] | None = None,
+) -> dict:
+    """
+    Структурированный расчёт совместимости: Зодиак + Арканы личности + 3 карты Таро.
+    Всегда возвращает ровно 4 жёстких блока: Притяжение, Конфликты, Мотивы партнёра, Вердикт.
+    """
+    if date_a:
+        inferred_a = zodiac_idx_from_date(date_a)
+        if inferred_a is not None:
+            sign_a = inferred_a
+    if date_b:
+        inferred_b = zodiac_idx_from_date(date_b)
+        if inferred_b is not None:
+            sign_b = inferred_b
+
+    idx_a = max(0, min(11, int(sign_a)))
+    idx_b = max(0, min(11, int(sign_b)))
+    z_a = _ZODIAC_SIGNS[idx_a]
+    z_b = _ZODIAC_SIGNS[idx_b]
+
+    arc_num_a = personality_arcana_num(date_a, idx_a)
+    arc_num_b = personality_arcana_num(date_b, idx_b)
+    comp_num = _reduce_to_arcana(arc_num_a + arc_num_b)
+
+    arc_a = _arcana_by_number(arc_num_a)
+    arc_b = _arcana_by_number(arc_num_b)
+    arc_comp = _arcana_by_number(comp_num)
+
+    label_a = name_a.strip() or z_a["name"]
+    label_b = name_b.strip() or z_b["name"]
+    ctx = context if context in _CTX_LABELS else "love"
+
+    pair_key = (z_a["element"], z_b["element"])
+    if pair_key not in _EL_PAIR_DYNAMICS:
+        pair_key = (z_b["element"], z_a["element"])
+    base_score, el_plus, el_risk = _EL_PAIR_DYNAMICS[pair_key]
+
+    validated: list[tuple[dict, bool]] = []
+    if client_cards and isinstance(client_cards, list):
+        seen = set()
+        for item in client_cards[:3]:
+            if isinstance(item, dict):
+                cobj = CARD_BY_ID.get(str(item.get("cardId") or item.get("id") or ""))
+                if cobj and cobj["id"] not in seen:
+                    seen.add(cobj["id"])
+                    validated.append((cobj, bool(item.get("reversed"))))
+    drawn = validated if len(validated) == 3 else draw_cards(3, deck_mode="all", rev_prob=0.38)
+
+    (c_attr, r_attr), (c_conf, r_conf), (c_mot, r_mot) = drawn
+    kw_attr = _card_kw(c_attr, r_attr)
+    kw_conf = _card_kw(c_conf, r_conf)
+    kw_mot = _card_kw(c_mot, r_mot)
+
+    score = base_score
+    for c, r in drawn:
+        w = int(c.get("yes_weight", 0))
+        if r:
+            w = -w
+        score += w * 7
+        if c["id"] in _CRISIS_IDS:
+            score -= 6
+    if idx_a == idx_b:
+        score = min(90, score + 3)
+    score = max(18, min(95, int(score)))
+
+    # 1. Точки притяжения
+    attr_hook = (
+        f"Внимание: карта «{c_attr['name']}» ({kw_attr}) указывает не столько на здоровую гармонию, сколько на эмоциональный крючок, зависимость или общую нерешённую проблему."
+        if c_attr["id"] in _CRISIS_IDS or r_attr
+        else f"Реальная опора союза по карте «{c_attr['name']}» — «{kw_attr}»."
+    )
+    attraction_body = (
+        f"Связка стихий ({z_a['icon']} {z_a['name']} + {z_b['icon']} {z_b['name']}) даёт базовую механику: {el_plus} "
+        f"{attr_hook} Композитный Аркан пары — «{arc_comp['name']}» ({_card_kw(arc_comp, False)}), именно через него вы притягиваетесь в сценарии {_CTX_LABELS[ctx]}."
+    )
+
+    # 2. Зоны конфликтов и рисков
+    conf_severity = "высокая зона турбулентности" if (c_conf["id"] in _CRISIS_IDS or r_conf) else "скрытое напряжение"
+    conflicts_body = (
+        f"Базовый конфликт стихий: {el_risk} Карта риска «{c_conf['name']}»"
+        f"{' (перевёрнутая)' if r_conf else ''} подсвечивает {conf_severity} вокруг темы «{kw_conf}». "
+        f"На уровне психотипов ({label_a}: Аркан «{arc_a['name']}» vs {label_b}: Аркан «{arc_b['name']}») столкновения неизбежны, если замалчивать бытовые или финансовые границы."
+    )
+
+    # 3. Истинные мотивы партнёра
+    if r_mot or c_mot["id"] in _CONFLICT_IDS or c_mot["id"] in {"devil", "moon", "swords_7", "cups_7"}:
+        motives_sub = (
+            f"За внешней позицией {label_b} карта «{c_mot['name']}»{' (перевёрнутая)' if r_mot else ''} вскрывает расчёт, "
+            f"уход от прямой ответственности или скрытую тревогу («{kw_mot}»). Слова расходятся с реальной готовностью вкладываться."
+        )
+    else:
+        motives_sub = (
+            f"На данный момент {label_b} опирается на прямой импульс карты «{c_mot['name']}» («{kw_mot}»). "
+            f"Стиль поведения диктует Аркан «{arc_b['name']}» ({_card_kw(arc_b, False)}): от человека ждите именно такого формата действий, а не придуманного идеала."
+        )
+
+    # 4. Итоговый вердикт и прогноз
+    if score >= 75:
+        verdict_badge = "Устойчивый ресурс"
+        verdict_txt = (
+            f"Индекс совместимости {score}%: фундамент крепкий, но он держится не на везении, а на том, насколько честно вы проговариваете тему «{kw_conf}». "
+            f"Прогноз благоприятный при соблюдении договорённостей."
+        )
+    elif score >= 52:
+        verdict_badge = "Условный союз (требует правил)"
+        verdict_txt = (
+            f"Индекс совместимости {score}%: потенциал по «{arc_comp['name']}» есть, однако зона конфликта «{kw_conf}» способна обнулить притяжение. "
+            "Союз жизнеспособен, только если вы перестанете додумывать за партнёра и проверите факты на берегу."
+        )
+    else:
+        verdict_badge = "Высокий риск истощения"
+        verdict_txt = (
+            f"Индекс совместимости {score}%: тяжёлый расклад для {_CTX_LABELS[ctx]}. Разные базовые темпы и карта «{c_conf['name']}» дают постоянный расход ресурса. "
+            "Без жёсткой перестройки правил и дистанции сценарий быстро приведёт к разочарованию."
+        )
+
+    return {
+        "score": score,
+        "context": ctx,
+        "partnerA": {
+            "label": label_a,
+            "sign": z_a,
+            "arcanaNum": arc_num_a,
+            "arcanaCard": arc_a,
+        },
+        "partnerB": {
+            "label": label_b,
+            "sign": z_b,
+            "arcanaNum": arc_num_b,
+            "arcanaCard": arc_b,
+        },
+        "compositeArcana": {"num": comp_num, "card": arc_comp},
+        "cards": [
+            {"position": "Точки притяжения", "card": c_attr, "reversed": r_attr},
+            {"position": "Конфликт и риск", "card": c_conf, "reversed": r_conf},
+            {"position": "Истинные мотивы партнёра", "card": c_mot, "reversed": r_mot},
+        ],
+        "blocks": {
+            "attraction": {"title": "1. Точки притяжения", "cardName": c_attr["name"], "body": attraction_body},
+            "conflicts": {"title": "2. Зоны конфликтов и рисков", "cardName": c_conf["name"], "body": conflicts_body},
+            "motives": {"title": "3. Истинные мотивы партнёра", "cardName": c_mot["name"], "body": motives_sub},
+            "verdict": {
+                "title": "4. Итоговый вердикт и прогноз",
+                "badge": verdict_badge,
+                "body": verdict_txt,
+                "action": c_conf.get("advice") or arc_comp.get("advice", ""),
+            },
+        },
+    }

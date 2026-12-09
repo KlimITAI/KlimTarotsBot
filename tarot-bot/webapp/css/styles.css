@@ -1014,7 +1014,7 @@ button {
 
 #views-container {
   flex: 1;
-  padding: 16px 16px calc(98px + var(--safe-bottom));
+  padding: 16px 16px calc(114px + var(--safe-bottom));
 }
 
 .subview {
@@ -2589,9 +2589,9 @@ button {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
-  background: rgba(4, 3, 12, 0.72);
-  backdrop-filter: blur(8px);
+  z-index: 10040;
+  background: rgba(4, 3, 12, 0.76);
+  backdrop-filter: blur(10px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -2641,7 +2641,7 @@ button {
   left: 50%;
   bottom: calc(84px + var(--safe-bottom));
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: 10090;
   width: max-content;
   max-width: calc(100vw - 32px);
   padding: 10px 18px;
@@ -6710,4 +6710,409 @@ body.is-pro-mode .top-bar {
   font-size: 14px;
   color: var(--text-muted);
   margin: 0 0 20px;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   PRODUCTION POLISH v59: PARTICLES, SKELETONS, DIARY, COMPAT, STORIES
+   ════════════════════════════════════════════════════════════════ */
+
+/* Golden Cosmic Sparkles on card pick / flip / daily reveal */
+.tarot-sparkle-particle {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10085;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbeb 0%, #f5c969 65%, transparent 100%);
+  box-shadow: 0 0 10px rgba(245, 201, 105, 0.85);
+  animation: tarotSparkleFly 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes tarotSparkleFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, -40px))) scale(0.15);
+  }
+}
+
+/* Skeleton Loader for async API settlement */
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  min-height: 72px;
+}
+
+.skeleton-block::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(245, 201, 105, 0.12), transparent);
+  animation: shimmerLoad 1.3s infinite;
+}
+
+@keyframes shimmerLoad {
+  100% { transform: translateX(100%); }
+}
+
+/* Honest Synthesis Tone Variants */
+.synthesis-card.tone-warning {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: linear-gradient(155deg, rgba(127, 29, 29, 0.24), rgba(16, 13, 38, 0.94));
+}
+
+.synthesis-blindspot {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.24);
+  font-size: 13px;
+  line-height: 1.5;
+  color: #fecaca;
+}
+
+.synthesis-blindspot strong {
+  color: #fca5a5;
+}
+
+/* Contextual Non-Spammy PRO Locked Diagnostics */
+.pro-locked-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.pro-locked-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(245, 201, 105, 0.08), rgba(18, 15, 42, 0.9));
+  border: 1px dashed rgba(245, 201, 105, 0.34);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.2s ease;
+}
+
+.pro-locked-tile:active { transform: scale(0.985); }
+
+.pro-locked-tile-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pro-locked-ico {
+  font-size: 20px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.pro-locked-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-soft);
+}
+
+.pro-locked-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.pro-locked-badge {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(245, 201, 105, 0.18);
+  border: 1px solid rgba(245, 201, 105, 0.4);
+  color: var(--gold-soft);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Compatibility Advanced Module */
+.compat-context-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.compat-ctx-pill {
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.compat-ctx-pill.active {
+  background: rgba(245, 201, 105, 0.16);
+  border-color: rgba(245, 201, 105, 0.55);
+  color: var(--gold-soft);
+}
+
+.compat-inputs-row {
+  display: grid;
+  grid-template-columns: 1fr 132px;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.compat-input {
+  padding: 9px 12px !important;
+  font-size: 13px !important;
+  border-radius: 12px !important;
+}
+
+.compat-date {
+  color-scheme: dark;
+}
+
+.compat-cards-stage {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.compat-tarot-mini {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  cursor: pointer;
+}
+
+.compat-tarot-mini img {
+  width: 64px;
+  height: 108px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 201, 105, 0.35);
+}
+
+.compat-tarot-mini.reversed img {
+  transform: rotate(180deg);
+}
+
+.compat-tarot-pos {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--gold-soft);
+  margin: 6px 0 2px;
+}
+
+.compat-tarot-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.compat-block-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.compat-block-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(15, 13, 34, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.compat-block-item.is-risk {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(127, 29, 29, 0.14);
+}
+
+.compat-block-item.is-verdict {
+  border-color: rgba(245, 201, 105, 0.38);
+  background: linear-gradient(155deg, rgba(245, 201, 105, 0.1), rgba(18, 15, 42, 0.9));
+}
+
+.compat-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.compat-block-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-soft);
+}
+
+.compat-block-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-soft);
+}
+
+.compat-block-body {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+
+/* Diary Outcome & Archive */
+.diary-outcome-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.outcome-pill {
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.outcome-pill.active[data-outcome="hit"] {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.outcome-pill.active[data-outcome="partial"] {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.outcome-pill.active[data-outcome="miss"] {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.diary-note-preview {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--gold-soft);
+  padding-left: 8px;
+  border-left: 2px solid rgba(245, 201, 105, 0.45);
+}
+
+.history-locked-banner {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(245, 201, 105, 0.12), rgba(22, 18, 52, 0.92));
+  border: 1px solid rgba(245, 201, 105, 0.35);
+  text-align: center;
+}
+
+.history-locked-banner p {
+  font-size: 13px;
+  color: var(--text-soft);
+  margin: 0 0 10px;
+}
+
+/* Stories / Share Card Modal */
+.share-card-sheet {
+  max-height: 90dvh;
+}
+
+.share-modal-head {
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.share-modal-head h3 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  color: #fff;
+  margin: 0 0 4px;
+}
+
+.share-modal-head p {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.share-preview-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 0 auto 14px;
+}
+
+#share-card-canvas {
+  width: min(260px, 66vw);
+  height: auto;
+  aspect-ratio: 9 / 16;
+  border-radius: 18px;
+  border: 1px solid rgba(245, 201, 105, 0.4);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+}
+
+.share-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Adaptive tweaks for compact iPhones & larger desktops */
+@media (max-width: 380px) {
+  .compat-inputs-row {
+    grid-template-columns: 1fr;
+  }
+  .compat-tarot-mini img {
+    width: 54px;
+    height: 92px;
+  }
+  .pro-locked-tile {
+    padding: 10px 12px;
+  }
+}
+
+@media (min-width: 600px) {
+  .modal-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+  .modal-sheet {
+    border-radius: 26px;
+    border: 1px solid rgba(245, 201, 105, 0.35);
+    max-height: 86dvh;
+  }
 }

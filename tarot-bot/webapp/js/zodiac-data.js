@@ -105,15 +105,77 @@ const ELEMENT_SYNERGY = {
   },
 };
 
-function clamp(v, min = 54, max = 98) {
+function clamp(v, min = 18, max = 95) {
   return Math.max(min, Math.min(max, Math.round(v)));
+}
+
+const MAJOR_ARCANA_NAMES = [
+  'Шут', 'Маг', 'Верховная Жрица', 'Императрица', 'Император', 'Иерофант',
+  'Влюблённые', 'Колесница', 'Сила', 'Отшельник', 'Колесо Фортуны', 'Справедливость',
+  'Повешенный', 'Смерть', 'Умеренность', 'Дьявол', 'Башня', 'Звезда', 'Луна', 'Солнце', 'Суд', 'Мир',
+];
+
+const CRISIS_SET = new Set([
+  'tower', 'devil', 'death', 'hanged', 'moon',
+  'swords_3', 'swords_5', 'swords_7', 'swords_8', 'swords_9', 'swords_10',
+  'pentacles_5', 'cups_5', 'cups_7',
+]);
+
+export function getZodiacIdxByDate(dateStr) {
+  if (!dateStr) return null;
+  const clean = String(dateStr).trim();
+  let m = 0, d = 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+    const seg = clean.split('-');
+    m = Number(seg[1]);
+    d = Number(seg[2]);
+  } else if (/^\d{2}\.\d{2}/.test(clean)) {
+    const seg = clean.split('.');
+    d = Number(seg[0]);
+    m = Number(seg[1]);
+  }
+  if (!m || !d) return null;
+  const cutoffs = [
+    [1, 20, 9], [2, 19, 10], [3, 21, 11], [4, 20, 0], [5, 21, 1], [6, 21, 2],
+    [7, 23, 3], [8, 23, 4], [9, 23, 5], [10, 23, 6], [11, 22, 7], [12, 22, 8],
+  ];
+  for (const [cm, cd, signIdx] of cutoffs) {
+    if (m === cm && d < cd) return signIdx;
+    if (m === cm && d >= cd) return (signIdx + 1) % 12;
+  }
+  return null;
+}
+
+export function calcPersonalityArcanaNum(dateStr, signIdx) {
+  const digits = String(dateStr || '').replace(/\D/g, '');
+  if (digits.length > 0) {
+    let val = digits.split('').reduce((acc, ch) => acc + Number(ch), 0);
+    while (val > 22) {
+      val = String(val).split('').reduce((acc, ch) => acc + Number(ch), 0);
+    }
+    return val === 0 ? 22 : val;
+  }
+  return ((signIdx * 7 + 5) % 21) + 1;
+}
+
+function reduceArcana(n) {
+  let val = Math.abs(Math.round(n));
+  if (val === 0) return 22;
+  while (val > 22) {
+    val = String(val).split('').reduce((acc, ch) => acc + Number(ch), 0);
+  }
+  return val || 22;
+}
+
+function arcanaNameByNum(num) {
+  const idx = num === 22 ? 0 : Math.max(1, Math.min(21, num));
+  return MAJOR_ARCANA_NAMES[idx] || 'Шут';
 }
 
 export function calculateCompatibility(signA, signB) {
   const pairKey = [signA.el, signB.el].sort().join('-');
   const syn = ELEMENT_SYNERGY[pairKey] || ELEMENT_SYNERGY['fire-air'];
 
-  // Точное астрологическое расстояние по кругу зодиака (0..6 знаков)
   const rawDist = Math.abs(signA.idx - signB.idx);
   const dist = Math.min(rawDist, 12 - rawDist);
 
@@ -121,41 +183,39 @@ export function calculateCompatibility(signA, signB) {
   let aspectNote = '';
   if (dist === 0) {
     aspectBonus = 2;
-    aspectNote = `Соединение (${signA.name} + ${signB.name}): вы смотрите на мир похожими глазами, что даёт быстрое притяжение и понятные желания.`;
+    aspectNote = `Соединение (${signA.name} + ${signB.name}): похожие реакции дают быстрое узнавание и общие привычки, но те же слепые пятна усиливаются вдвое.`;
   } else if (dist === 4) {
     aspectBonus = 5;
-    aspectNote = 'Трин (120°) — самый гармоничный аспект в астрологии: энергия между вами течёт естественно, без лишнего напряжения.';
+    aspectNote = 'Трин (120°) — естественный резонанс темпов: конфликтов меньше, но без общих задач союз скатывается в инерцию.';
   } else if (dist === 2) {
     aspectBonus = 4;
-    aspectNote = 'Секстиль (60°) — аспект дружбы и лёгкого союза: вы поддерживаете идеи друг друга и быстро находите общий язык.';
+    aspectNote = 'Секстиль (60°) — конструктивный контакт: договариваться проще, если не заметать бытовые расхождения под ковёр.';
   } else if (dist === 6) {
-    aspectBonus = 6;
-    aspectNote = 'Оппозиция (180°) — сильный магнит противоположностей: вы идеально дополняете слабые стороны друг друга, если учитесь слышать партнёра.';
-  } else if (dist === 3) {
-    aspectBonus = -4;
-    aspectNote = 'Квадрат (90°) — аспект роста и искры: между вами много энергии и страсти, но важно уважать границы и не спорить из принципа.';
-  } else if (dist === 5) {
-    aspectBonus = -2;
-    aspectNote = 'Квинконс (150°) — необычное притяжение: вы очень разные по привычкам, зато вместе открываете то, до чего не дошли бы поодиночке.';
-  } else {
     aspectBonus = 1;
-    aspectNote = 'Соседние знаки (30°): разный темперамент помогает уравновешивать друг друга в быту и делах.';
+    aspectNote = 'Оппозиция (180°) — сильное притяжение контрастов: вы закрываете слабые места друг друга, но цена — регулярные столкновения мнений.';
+  } else if (dist === 3) {
+    aspectBonus = -6;
+    aspectNote = 'Квадрат (90°) — напряжённое трение: высокая химия на входе и регулярная борьба за контроль в быту.';
+  } else if (dist === 5) {
+    aspectBonus = -4;
+    aspectNote = 'Квинконс (150°) — разные ритмы и ценности: союз требует постоянной ручной настройки.';
+  } else {
+    aspectBonus = -1;
+    aspectNote = 'Соседние знаки (30°): разные приоритеты — требуется чёткое разделение зон ответственности.';
   }
 
-  // Детерминированная тонкая поправка для уникальности каждой пары
   const seed = ((signA.idx + 1) * 13 + (signB.idx + 1) * 7) % 7 - 3;
+  const love = clamp(syn.love + aspectBonus + (dist === 6 ? 3 : 0) + seed, 35, 96);
+  const comm = clamp(syn.comm + aspectBonus - (dist === 3 ? 4 : 0) - seed, 35, 96);
+  const home = clamp(syn.home + (signA.el === 'earth' || signB.el === 'earth' ? 3 : 0) + Math.round(aspectBonus / 2), 35, 96);
+  const passion = clamp(syn.passion + (dist === 6 || dist === 3 ? 6 : aspectBonus) + Math.round(seed / 2), 35, 96);
+  const total = clamp(love * 0.32 + comm * 0.24 + home * 0.22 + passion * 0.22, 35, 95);
 
-  const love = clamp(syn.love + aspectBonus + (dist === 6 ? 4 : 0) + seed);
-  const comm = clamp(syn.comm + aspectBonus - (dist === 3 ? 3 : 0) - seed);
-  const home = clamp(syn.home + (signA.el === 'earth' || signB.el === 'earth' ? 3 : 0) + Math.round(aspectBonus / 2));
-  const passion = clamp(syn.passion + (dist === 6 || dist === 3 ? 6 : aspectBonus) + Math.round(seed / 2));
-  const total = clamp((love * 0.32 + comm * 0.24 + home * 0.22 + passion * 0.22));
-
-  let verdict = 'Крепкий союз с потенциалом';
-  if (total >= 90) verdict = 'Идеальное притяжение ✨';
-  else if (total >= 82) verdict = 'Очень сильная совместимость 💫';
-  else if (total >= 74) verdict = 'Хороший союз при взаимном уважении 🌿';
-  else verdict = 'Яркий союз противоположностей ⚡';
+  let verdict = 'Рабочий союз при соблюдении правил';
+  if (total >= 86) verdict = 'Высокий структурный ресурс';
+  else if (total >= 72) verdict = 'Устойчивая связка при честном диалоге';
+  else if (total >= 58) verdict = 'Условный союз — высока цена компромиссов';
+  else verdict = 'Тяжёлая динамика — риск выгорания';
 
   return {
     signA,
@@ -172,5 +232,104 @@ export function calculateCompatibility(signA, signB) {
     watchout: syn.watchout,
     advice: syn.advice,
     talismanId: syn.talisman,
+  };
+}
+
+export function calculateAdvancedCompatibility({
+  signA,
+  signB,
+  nameA = '',
+  dateA = '',
+  nameB = '',
+  dateB = '',
+  context = 'love',
+  cards = [],
+}) {
+  const base = calculateCompatibility(signA, signB);
+  const arcA = calcPersonalityArcanaNum(dateA, signA.idx);
+  const arcB = calcPersonalityArcanaNum(dateB, signB.idx);
+  const compNum = reduceArcana(arcA + arcB);
+  const arcNameA = arcanaNameByNum(arcA);
+  const arcNameB = arcanaNameByNum(arcB);
+  const compName = arcanaNameByNum(compNum);
+
+  const labelA = nameA.trim() || signA.name;
+  const labelB = nameB.trim() || signB.name;
+  const ctxLabel = context === 'business'
+    ? 'делового партнёрства'
+    : (context === 'friendship' ? 'дружеского союза' : 'романтического союза');
+
+  let score = base.total - 6;
+  cards.forEach(({ card, reversed }) => {
+    let w = Number(card.yes_weight || 0);
+    if (reversed) w = -w;
+    score += w * 7;
+    if (CRISIS_SET.has(card.id)) score -= 6;
+  });
+  score = clamp(score, 18, 95);
+
+  const c1 = cards[0]?.card;
+  const r1 = Boolean(cards[0]?.reversed);
+  const c2 = cards[1]?.card;
+  const r2 = Boolean(cards[1]?.reversed);
+  const c3 = cards[2]?.card;
+  const r3 = Boolean(cards[2]?.reversed);
+
+  const kw = (c, r) => ((r ? c?.reversed : c?.upright) || 'неясный фактор').split(',')[0].trim().toLowerCase();
+
+  const attractionHook = (c1 && (CRISIS_SET.has(c1.id) || r1))
+    ? `Карта притяжения «${c1.name}» (${kw(c1, r1)}) предупреждает: связь держится не столько на гармонии, сколько на эмоциональном крючке или дефиците.`
+    : (c1 ? `Реальный якорь притяжения по «${c1.name}» — «${kw(c1, r1)}».` : '');
+
+  const conflictsBody = c2
+    ? `Зона трения стихий: ${base.watchout} Карта риска «${c2.name}»${r2 ? ' (перевёрнутая)' : ''} вскрывает уязвимость вокруг темы «${kw(c2, r2)}». Психотипы ${labelA} (Аркан «${arcNameA}») и ${labelB} (Аркан «${arcNameB}») будут сталкиваться именно здесь при попытке умолчать о границах.`
+    : base.watchout;
+
+  const motivesBody = c3
+    ? ((r3 || CRISIS_SET.has(c3.id))
+      ? `За внешними словами ${labelB} карта «${c3.name}»${r3 ? ' (перевёрнутая)' : ''} показывает скрытый мотив, расчёт или защиту своих интересов («${kw(c3, r3)}»). Смотрите на поступки, а не обещания.`
+      : `${labelB} действует из импульса «${c3.name}» («${kw(c3, r3)}») и Аркана «${arcNameB}» — ожидайте именно этого практического формата поведения.`)
+    : '';
+
+  const verdictBadge = score >= 75
+    ? 'Устойчивый ресурс'
+    : (score >= 52 ? 'Условный союз (требует правил)' : 'Высокий риск истощения');
+  const verdictBody = score >= 75
+    ? `Индекс совместимости ${score}%: опора рабочая, но не автоматическая — успех зависит от того, как вы урегулируете риск «${c2 ? kw(c2, r2) : 'границ'}».`
+    : (score >= 52
+      ? `Индекс совместимости ${score}%: потенциал по Аркану пары «${compName}» есть, но конфликтная точка «${c2 ? kw(c2, r2) : ''}» быстро съест ресурс без жёстких договорённостей.`
+      : `Индекс совместимости ${score}%: высокая турбулентность для ${ctxLabel}. Без пересмотра правил и дистанции этот сценарий выматывает обоих.`);
+
+  return {
+    ...base,
+    score,
+    context,
+    partnerA: { label: labelA, sign: signA, arcanaNum: arcA, arcanaName: arcNameA },
+    partnerB: { label: labelB, sign: signB, arcanaNum: arcB, arcanaName: arcNameB },
+    compositeArcana: { num: compNum, name: compName },
+    cards,
+    blocks: {
+      attraction: {
+        title: '1. Точки притяжения',
+        cardName: c1?.name || base.tag,
+        body: `${base.strength} ${attractionHook} Композитный Аркан пары — «${compName}» в контексте ${ctxLabel}.`,
+      },
+      conflicts: {
+        title: '2. Зоны конфликтов и рисков',
+        cardName: c2?.name || 'Стихии',
+        body: conflictsBody,
+      },
+      motives: {
+        title: '3. Истинные мотивы партнёра',
+        cardName: c3?.name || arcNameB,
+        body: motivesBody,
+      },
+      verdict: {
+        title: '4. Итоговый вердикт и прогноз',
+        badge: verdictBadge,
+        body: verdictBody,
+        action: c2?.advice || base.advice,
+      },
+    },
   };
 }
