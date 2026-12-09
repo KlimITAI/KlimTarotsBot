@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=62" />
+  <link rel="stylesheet" href="./css/styles.css?v=63" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -1508,9 +1508,38 @@
     </div>
   </div>
 
-  <!-- Audio preload for zero-latency burst sound -->
-  <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
+  <!-- 🎬 Secret 10-Tap Beat-Synced Glitch Edit Stage (v63) -->
+  <div id="glitch-edit-stage" class="glitch-edit-stage hidden" aria-hidden="true">
+    <div class="glitch-crt-scanlines"></div>
+    <div class="glitch-digital-noise"></div>
+    <div class="glitch-rgb-vignette"></div>
+    <div id="glitch-tear-bars" class="glitch-tear-bars"></div>
+    <div id="glitch-cards-layer" class="glitch-cards-layer"></div>
+    <div id="glitch-center-intro" class="glitch-center-intro">
+      <div class="glitch-intro-halo"></div>
+      <div class="glitch-intro-ring"></div>
+      <div class="glitch-intro-logo-stack">
+        <img src="./assets/klim-logo.png" alt="" class="glitch-intro-logo glitch-intro-rgb-c" aria-hidden="true" />
+        <img src="./assets/klim-logo.png" alt="" class="glitch-intro-logo glitch-intro-rgb-m" aria-hidden="true" />
+        <img src="./assets/klim-logo.png" alt="KLIM" class="glitch-intro-logo glitch-intro-logo-main" />
+      </div>
+      <div class="glitch-intro-caption">TAROT · @IM_KLIM</div>
+    </div>
+    <div class="glitch-hud-top">
+      <div class="glitch-hud-badge">
+        <span class="glitch-hud-dot"></span>
+        <span id="glitch-hud-status">SYSTEM BREACH // KLIM ARCANA</span>
+        <span id="glitch-hud-timer" class="glitch-hud-timer">00:15</span>
+      </div>
+      <button type="button" id="btn-exit-glitch-edit" class="btn-exit-glitch-edit" aria-label="Восстановить систему">✕ СТОП</button>
+    </div>
+    <div class="glitch-crash-ticker" id="glitch-crash-ticker">ERR_TAROT_OVERFLOW :: BEAT_SYNC_LOCKED</div>
+  </div>
 
-  <script type="module" src="./js/app.js?v=62"></script>
+  <!-- Audio preload for zero-latency burst sound & secret edit track -->
+  <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
+  <audio id="glitch-edit-audio" preload="none" src="./assets/klim-glitch-edit.mp3" style="display:none;"></audio>
+
+  <script type="module" src="./js/app.js?v=63"></script>
 </body>
 </html>

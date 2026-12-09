@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=62';
+import * as api from './api-client.js?v=63';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -4505,7 +4505,7 @@ function openSettingsModal() {
     </div>
 
     <div class="settings-brand-block">
-      <img src="./assets/klim-logo.png" alt="KLIM" class="settings-brand-logo" />
+      <img src="./assets/klim-logo.png" alt="KLIM" id="settings-klim-logo" class="settings-brand-logo" role="button" tabindex="0" />
       <div class="settings-brand-info">
         <span class="settings-brand-name">KLIM TAROT</span>
         <span class="settings-brand-author">Авторский проект · @im_klim</span>
@@ -7213,6 +7213,7 @@ function flushClickQueue() {
 
 function initReadableClickTracker() {
   document.addEventListener('click', (e) => {
+    if (glitchEditState.active) return;
     const target = e.target?.closest?.(
       'button, a[href], [role="button"], .spread-row, .featured-card, .psych-guide-card, .plan-card, .dock-item, .hero-chip, .pickable-card, .tarot-flip-card'
     );
@@ -7264,3 +7265,498 @@ document.getElementById('btn-exit-to-home')?.addEventListener('click', () => {
   haptic('light');
   navigateTo('home');
 });
+
+/* ════════════════════════════════════════════════════════════════
+   🎬 SECRET 10-TAP BEAT-SYNCED GLITCH EDIT ENGINE (v63)
+   ════════════════════════════════════════════════════════════════ */
+
+const GLITCH_DURATION_MS = 15300;
+// Pre-analyzed exact kick drum timestamps (seconds) from assets/klim-glitch-edit.mp3
+const GLITCH_KICK_TIMES = [
+  0.06, 0.36, 0.63, 0.855, 1.11, 1.365, 1.65, 1.92, 2.19, 2.43,
+  2.895, 3.18, 3.435, 4.005, 4.56, 4.905, 5.13, 5.355, 5.7, 5.985,
+  6.27, 6.63, 6.96, 7.38, 7.65, 7.95, 8.505, 9.075, 9.3, 9.555,
+  9.93, 10.2, 10.485, 10.77, 11.07, 11.34, 11.595, 11.895, 12.12, 12.45,
+  13.035, 13.26, 13.59, 13.935, 14.31, 14.58, 14.895, 15.12,
+];
+
+const GLITCH_VIEW_HOP_POOL = [
+  'home', 'hero', 'spreads', 'oracle', 'compat',
+  'dictionary', 'profile', 'psychology', 'plans', 'wheel',
+];
+
+const GLITCH_STATUS_LINES = [
+  'SYSTEM BREACH // KLIM ARCANA',
+  'ARCANA OVERFLOW :: 0x78',
+  'TIMELINE FRACTURE :: RGB DESYNC',
+  'TAROT CORE PANIC :: DROP',
+  'ROOT ACCESS :: @IM_KLIM',
+];
+
+const GLITCH_TICKER_LINES = [
+  'ERR_TAROT_OVERFLOW :: BEAT_SYNC_LOCKED',
+  'FATAL :: БАШНЯ × ДЬЯВОЛ :: МАТРИЦА СДВИНУТА',
+  'CRITICAL :: КАНАЛЫ RGB РАССИНХРОНИЗИРОВАНЫ',
+  'WARNING :: ПОРТАЛ ОТКРЫТ НА 15 СЕКУНД',
+  'SIGNAL_HIJACK :: KLIM TAROT EDIT MODE',
+];
+
+const glitchEditState = {
+  active: false,
+  tapCount: 0,
+  lastTapTs: 0,
+  prevView: 'home',
+  wasBgmPlaying: false,
+  rafId: null,
+  syncInterval: null,
+  endTimer: null,
+  beatResetTimer: null,
+  invertTimer: null,
+  timers: [],
+  startPerf: 0,
+  nextKickIdx: 0,
+  lastLiveTransientTs: 0,
+  lastBassEnergy: 0,
+  viewCursor: 0,
+  analyser: null,
+  freqData: null,
+  audioSource: null,
+  escapeHandler: null,
+};
+
+function setGlitchCssVars(vars) {
+  const root = document.documentElement;
+  if (!root) return;
+  Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v));
+}
+
+function resetGlitchCssVars() {
+  setGlitchCssVars({
+    '--glitch-dx': '0px',
+    '--glitch-dy': '0px',
+    '--glitch-rot': '0deg',
+    '--glitch-scale': '1',
+    '--glitch-skew': '0deg',
+    '--glitch-rgb': '0px',
+    '--glitch-hue': '0deg',
+    '--glitch-logo-dx': '0px',
+    '--glitch-logo-dy': '0px',
+    '--glitch-logo-rot': '0deg',
+    '--glitch-logo-scale': '1',
+    '--glitch-rgb-split': '3px',
+  });
+}
+
+function glitchHopView(viewName) {
+  if (!viewName) return;
+  if (viewName === 'hero') {
+    viewHero?.classList.remove('hidden');
+    mainChrome?.classList.add('hidden');
+  } else {
+    viewHero?.classList.add('hidden');
+    mainChrome?.classList.remove('hidden');
+    document.querySelectorAll('.subview').forEach((el) => el.classList.remove('active'));
+    const target = document.getElementById(`view-${viewName}`);
+    if (target) target.classList.add('active');
+    if (topbarTitle && typeof VIEW_TITLES === 'object' && VIEW_TITLES[viewName]) {
+      topbarTitle.textContent = VIEW_TITLES[viewName];
+    }
+    const dockTabs = ['home', 'spreads', 'oracle', 'dictionary', 'profile'];
+    const dockTab = dockTabs.includes(viewName) ? viewName : null;
+    document.querySelectorAll('.dock-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === dockTab);
+    });
+  }
+  state.currentView = viewName;
+}
+
+function preloadGlitchEditAudio() {
+  const audioEl = document.getElementById('glitch-edit-audio');
+  if (!audioEl) return;
+  if (audioEl.preload === 'none') {
+    audioEl.preload = 'auto';
+    try { audioEl.load(); } catch (_) {}
+  }
+}
+
+function ensureGlitchAnalyser(audioEl) {
+  if (!audioEl || glitchEditState.analyser) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sound.ctx) sound.ctx = new AudioCtx();
+    if (sound.ctx.state === 'suspended') sound.ctx.resume().catch(() => {});
+    if (!audioEl._klimGlitchSource) {
+      audioEl._klimGlitchSource = sound.ctx.createMediaElementSource(audioEl);
+      const analyser = sound.ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.45;
+      audioEl._klimGlitchSource.connect(analyser);
+      analyser.connect(sound.ctx.destination);
+      glitchEditState.analyser = analyser;
+      glitchEditState.freqData = new Uint8Array(analyser.frequencyBinCount);
+    }
+  } catch (_) {}
+}
+
+function spawnGlitchTearSlices(count = 3) {
+  const host = document.getElementById('glitch-tear-bars');
+  if (!host) return;
+  host.innerHTML = '';
+  for (let i = 0; i < count; i++) {
+    const bar = document.createElement('div');
+    bar.className = 'glitch-tear-slice';
+    const top = Math.round(Math.random() * 92);
+    const height = Math.round(3 + Math.random() * 14);
+    const shiftX = Math.round((Math.random() - 0.5) * 44);
+    bar.style.top = `${top}%`;
+    bar.style.height = `${height}px`;
+    bar.style.transform = `translateX(${shiftX}px)`;
+    host.appendChild(bar);
+  }
+  const t = setTimeout(() => {
+    if (host) host.innerHTML = '';
+  }, 105);
+  glitchEditState.timers.push(t);
+}
+
+function spawnBeatTarotCard(beatIdx) {
+  const layer = document.getElementById('glitch-cards-layer');
+  if (!layer || !Array.isArray(ALL_CARDS) || ALL_CARDS.length === 0) return;
+
+  // Keep DOM lean so 60fps holds effortlessly on mobile
+  while (layer.children.length >= 6) {
+    layer.firstElementChild?.remove();
+  }
+
+  const card = ALL_CARDS[Math.floor(Math.random() * ALL_CARDS.length)];
+  const el = document.createElement('div');
+  el.className = 'glitch-card-popup';
+
+  // Position cleanly in peripheral quadrants around the centered KLIM logo
+  const zones = [
+    { xMin: 4, xMax: 24, yMin: 12, yMax: 34 },
+    { xMin: 66, xMax: 84, yMin: 12, yMax: 34 },
+    { xMin: 4, xMax: 22, yMin: 56, yMax: 76 },
+    { xMin: 66, xMax: 84, yMin: 56, yMax: 76 },
+  ];
+  const z = zones[beatIdx % zones.length];
+  const leftPct = z.xMin + Math.random() * (z.xMax - z.xMin);
+  const topPct = z.yMin + Math.random() * (z.yMax - z.yMin);
+  const startRot = ((beatIdx % 2 === 0 ? -1 : 1) * (10 + Math.random() * 10)).toFixed(1);
+  const endRot = ((beatIdx % 2 === 0 ? 1 : -1) * (5 + Math.random() * 8)).toFixed(1);
+
+  el.style.left = `${leftPct.toFixed(1)}%`;
+  el.style.top = `${topPct.toFixed(1)}%`;
+  el.style.setProperty('--card-rot', `${startRot}deg`);
+
+  el.innerHTML = `
+    <div class="glitch-card-face glitch-card-back"></div>
+    <div class="glitch-card-face glitch-card-front">
+      <img src="${escapeHtml(card.img || './assets/cards/the_fool.webp')}" alt="${escapeHtml(card.name || 'Аркан')}" loading="eager" />
+      <div class="glitch-card-label">${escapeHtml(card.name || '')}</div>
+    </div>
+  `;
+
+  layer.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('is-shown'));
+
+  const flipTimer = setTimeout(() => {
+    if (!glitchEditState.active) return;
+    el.style.setProperty('--card-rot', `${endRot}deg`);
+    el.classList.add('is-flipped');
+  }, 115);
+  const rmTimer = setTimeout(() => el.remove(), 980);
+  glitchEditState.timers.push(flipTimer, rmTimer);
+}
+
+function triggerGlitchBeatHit(beatIdx, intensity = 1, isSecondaryTransient = false) {
+  if (!glitchEditState.active) return;
+
+  const gridVecs = [
+    [-16, 10], [18, -11], [-12, -15], [15, 12],
+    [-20, 5], [14, -16], [19, 9], [-14, 14],
+  ];
+  const vec = gridVecs[beatIdx % gridVecs.length];
+  const mult = (isSecondaryTransient ? 0.65 : 1.0) * intensity;
+  const dx = Math.round(vec[0] * mult);
+  const dy = Math.round(vec[1] * mult);
+  const rot = (((beatIdx % 2 === 0 ? 1 : -1) * (1.8 + (beatIdx % 3) * 0.7)) * mult).toFixed(2);
+  const skew = (((beatIdx % 2 === 0 ? -1 : 1) * 2.6) * mult).toFixed(2);
+  const scale = (1.032 + Math.min(0.04, 0.025 * intensity)).toFixed(3);
+  const rgb = Math.round(4 + 5 * intensity);
+  const hue = (beatIdx % 4 === 0 ? -36 : (beatIdx % 3 === 0 ? 48 : 0));
+
+  const logoDx = Math.round((beatIdx % 2 === 0 ? -1 : 1) * (4 + Math.random() * 5));
+  const logoDy = Math.round((beatIdx % 3 === 0 ? -1 : 1) * (3 + Math.random() * 5));
+  const logoRot = ((beatIdx % 2 === 0 ? -1 : 1) * (2.5 + (beatIdx % 3) * 1.4)).toFixed(1);
+  const logoScale = isSecondaryTransient ? '1.08' : (1.13 + Math.min(0.11, 0.07 * intensity)).toFixed(3);
+  const logoSplit = Math.round(5 + 7 * intensity);
+
+  setGlitchCssVars({
+    '--glitch-dx': `${dx}px`,
+    '--glitch-dy': `${dy}px`,
+    '--glitch-rot': `${rot}deg`,
+    '--glitch-scale': scale,
+    '--glitch-skew': `${skew}deg`,
+    '--glitch-rgb': `${rgb}px`,
+    '--glitch-hue': `${hue}deg`,
+    '--glitch-logo-dx': `${logoDx}px`,
+    '--glitch-logo-dy': `${logoDy}px`,
+    '--glitch-logo-rot': `${logoRot}deg`,
+    '--glitch-logo-scale': logoScale,
+    '--glitch-rgb-split': `${logoSplit}px`,
+  });
+
+  document.body.classList.add('glitch-beat-hit');
+  clearTimeout(glitchEditState.beatResetTimer);
+  glitchEditState.beatResetTimer = setTimeout(() => {
+    document.body.classList.remove('glitch-beat-hit');
+    resetGlitchCssVars();
+  }, 135);
+
+  if (isSecondaryTransient) {
+    spawnGlitchTearSlices(2);
+    return;
+  }
+
+  // Main kick hit choreography
+  spawnGlitchTearSlices(beatIdx % 3 === 0 ? 5 : 3);
+  spawnBeatTarotCard(beatIdx);
+
+  // Rapidly flip app views under the centerpiece ("кидает по приложению")
+  const hopEvery = beatIdx < 8 ? 2 : 1;
+  if (beatIdx % hopEvery === 0) {
+    glitchEditState.viewCursor = (glitchEditState.viewCursor + 1 + (beatIdx % 2)) % GLITCH_VIEW_HOP_POOL.length;
+    glitchHopView(GLITCH_VIEW_HOP_POOL[glitchEditState.viewCursor]);
+  }
+
+  // Sharp negative color inversion flash on heavy drop beats
+  if (beatIdx % 5 === 3 || (beatIdx >= 14 && beatIdx % 4 === 0)) {
+    document.body.classList.add('glitch-invert-flash');
+    clearTimeout(glitchEditState.invertTimer);
+    glitchEditState.invertTimer = setTimeout(() => {
+      document.body.classList.remove('glitch-invert-flash');
+    }, 78);
+  }
+
+  // Update glitch HUD status & ticker
+  const hudStatus = document.getElementById('glitch-hud-status');
+  const ticker = document.getElementById('glitch-crash-ticker');
+  if (hudStatus && beatIdx % 3 === 0) {
+    hudStatus.textContent = GLITCH_STATUS_LINES[(beatIdx / 3 | 0) % GLITCH_STATUS_LINES.length];
+  }
+  if (ticker && beatIdx % 4 === 0) {
+    ticker.textContent = GLITCH_TICKER_LINES[(beatIdx / 4 | 0) % GLITCH_TICKER_LINES.length];
+  }
+
+  haptic(beatIdx % 4 === 0 ? 'heavy' : 'medium');
+}
+
+function processGlitchAudioFrame() {
+  if (!glitchEditState.active) return;
+
+  const audioEl = document.getElementById('glitch-edit-audio');
+  const nowPerf = performance.now();
+  const wallElapsedSec = (nowPerf - glitchEditState.startPerf) / 1000;
+  const audioTimeSec = audioEl && !audioEl.paused && audioEl.currentTime > 0.02
+    ? audioEl.currentTime
+    : wallElapsedSec;
+
+  // Update live countdown badge (00:15 -> 00:00)
+  const remSec = Math.max(0, Math.ceil((GLITCH_DURATION_MS / 1000) - wallElapsedSec));
+  const timerEl = document.getElementById('glitch-hud-timer');
+  if (timerEl) {
+    timerEl.textContent = `00:${String(remSec).padStart(2, '0')}`;
+  }
+
+  // Primary beat detection: exact track kick onset table
+  while (
+    glitchEditState.nextKickIdx < GLITCH_KICK_TIMES.length
+    && audioTimeSec >= GLITCH_KICK_TIMES[glitchEditState.nextKickIdx]
+  ) {
+    const kickNum = glitchEditState.nextKickIdx;
+    glitchEditState.nextKickIdx += 1;
+    const dropIntensity = audioTimeSec >= 4.0 ? 1.25 : 1.0;
+    triggerGlitchBeatHit(kickNum, dropIntensity, false);
+  }
+
+  // Secondary live FFT bass-flux transient detector for intra-beat crackles & micro-shakes
+  if (glitchEditState.analyser && glitchEditState.freqData) {
+    try {
+      glitchEditState.analyser.getByteFrequencyData(glitchEditState.freqData);
+      let subBass = 0;
+      for (let i = 0; i < 6; i++) subBass += glitchEditState.freqData[i] || 0;
+      subBass /= 6;
+      const delta = subBass - glitchEditState.lastBassEnergy;
+      glitchEditState.lastBassEnergy = subBass;
+
+      if (subBass > 195 && delta > 24 && (nowPerf - glitchEditState.lastLiveTransientTs) > 210) {
+        glitchEditState.lastLiveTransientTs = nowPerf;
+        triggerGlitchBeatHit(glitchEditState.nextKickIdx, 1.0, true);
+      }
+    } catch (_) {}
+  }
+
+  if (wallElapsedSec * 1000 >= GLITCH_DURATION_MS) {
+    stopGlitchEditMode();
+    return false;
+  }
+  return true;
+}
+
+function runGlitchBeatLoop() {
+  if (!processGlitchAudioFrame()) return;
+  glitchEditState.rafId = requestAnimationFrame(runGlitchBeatLoop);
+}
+
+function stopGlitchEditMode() {
+  if (!glitchEditState.active) return;
+  glitchEditState.active = false;
+
+  if (glitchEditState.rafId) {
+    cancelAnimationFrame(glitchEditState.rafId);
+    glitchEditState.rafId = null;
+  }
+  if (glitchEditState.syncInterval) {
+    clearInterval(glitchEditState.syncInterval);
+    glitchEditState.syncInterval = null;
+  }
+  clearTimeout(glitchEditState.endTimer);
+  clearTimeout(glitchEditState.beatResetTimer);
+  clearTimeout(glitchEditState.invertTimer);
+  glitchEditState.timers.forEach((t) => clearTimeout(t));
+  glitchEditState.timers = [];
+
+  if (glitchEditState.escapeHandler) {
+    document.removeEventListener('keydown', glitchEditState.escapeHandler);
+    glitchEditState.escapeHandler = null;
+  }
+
+  const audioEl = document.getElementById('glitch-edit-audio');
+  if (audioEl) {
+    try {
+      audioEl.pause();
+      audioEl.currentTime = 0;
+    } catch (_) {}
+  }
+
+  const stage = document.getElementById('glitch-edit-stage');
+  if (stage) stage.classList.add('hidden');
+  const tearHost = document.getElementById('glitch-tear-bars');
+  if (tearHost) tearHost.innerHTML = '';
+  const cardsLayer = document.getElementById('glitch-cards-layer');
+  if (cardsLayer) cardsLayer.innerHTML = '';
+
+  document.body.classList.remove('glitch-edit-active', 'glitch-beat-hit', 'glitch-invert-flash');
+  resetGlitchCssVars();
+
+  const restoreView = glitchEditState.prevView || 'home';
+  glitchHopView(restoreView);
+  const dockTabs = ['home', 'spreads', 'oracle', 'dictionary', 'profile'];
+  const showBack = !dockTabs.includes(restoreView);
+  btnBack?.classList.toggle('hidden', !showBack);
+  const exitBtn = document.getElementById('btn-exit-to-home');
+  if (exitBtn) {
+    exitBtn.classList.toggle('hidden', restoreView === 'home' || restoreView === 'hero');
+  }
+
+  // Restore gentle ambient BGM if it was enabled prior to the Easter Egg
+  if (glitchEditState.wasBgmPlaying && sound?.bgmEnabled && sound.bgm) {
+    try {
+      sound.bgm.play().catch(() => {});
+      sound._fadeBgmTo?.(sound.bgmTargetVol || 0.1, 800, false);
+    } catch (_) {}
+  }
+
+  showToast('Система восстановлена ✦');
+}
+
+function startGlitchEditMode() {
+  if (glitchEditState.active) return;
+
+  // Close Settings / any open modal cleanly first
+  document.getElementById('card-modal')?.classList.add('hidden');
+
+  glitchEditState.active = true;
+  glitchEditState.prevView = state.currentView || 'home';
+  glitchEditState.wasBgmPlaying = Boolean(sound?.bgm && !sound.bgm.paused);
+  glitchEditState.nextKickIdx = 0;
+  glitchEditState.startPerf = performance.now();
+  glitchEditState.lastLiveTransientTs = 0;
+  glitchEditState.lastBassEnergy = 0;
+  glitchEditState.viewCursor = 0;
+  glitchEditState.timers = [];
+
+  if (sound?.bgm && !sound.bgm.paused) {
+    try { sound.bgm.pause(); } catch (_) {}
+  }
+
+  const stage = document.getElementById('glitch-edit-stage');
+  if (stage) stage.classList.remove('hidden');
+  document.body.classList.add('glitch-edit-active');
+
+  const timerEl = document.getElementById('glitch-hud-timer');
+  if (timerEl) timerEl.textContent = '00:15';
+
+  const audioEl = document.getElementById('glitch-edit-audio');
+  if (audioEl) {
+    audioEl.preload = 'auto';
+    audioEl.volume = 0.82;
+    audioEl.currentTime = 0;
+    ensureGlitchAnalyser(audioEl);
+    audioEl.play().catch(() => {});
+  }
+
+  glitchEditState.escapeHandler = (e) => {
+    if (e.key === 'Escape') stopGlitchEditMode();
+  };
+  document.addEventListener('keydown', glitchEditState.escapeHandler);
+
+  // Instant opening kick hit + dual 60fps RAF / timer sync guard
+  glitchEditState.nextKickIdx = 1;
+  triggerGlitchBeatHit(0, 1.15, false);
+  glitchEditState.syncInterval = setInterval(processGlitchAudioFrame, 55);
+  glitchEditState.endTimer = setTimeout(stopGlitchEditMode, GLITCH_DURATION_MS + 150);
+  haptic('heavy');
+  runGlitchBeatLoop();
+}
+
+function initSecretLogoGlitchTrigger() {
+  document.getElementById('btn-exit-glitch-edit')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    stopGlitchEditMode();
+  });
+
+  document.addEventListener('click', (e) => {
+    const logo = e.target?.closest?.('#settings-klim-logo, .settings-brand-logo');
+    if (!logo || glitchEditState.active) return;
+
+    const now = Date.now();
+    if (now - glitchEditState.lastTapTs > 2200) {
+      glitchEditState.tapCount = 0;
+    }
+    glitchEditState.lastTapTs = now;
+    glitchEditState.tapCount += 1;
+
+    if (glitchEditState.tapCount >= 4) {
+      preloadGlitchEditAudio();
+    }
+
+    if (glitchEditState.tapCount >= 5 && glitchEditState.tapCount < 10) {
+      logo.classList.remove('is-tap-pulse');
+      void logo.offsetWidth;
+      logo.classList.add('is-tap-pulse');
+      setTimeout(() => logo.classList.remove('is-tap-pulse'), 150);
+      haptic('selection');
+    }
+
+    if (glitchEditState.tapCount >= 10) {
+      glitchEditState.tapCount = 0;
+      glitchEditState.lastTapTs = 0;
+      startGlitchEditMode();
+    }
+  });
+}
+
+initSecretLogoGlitchTrigger();
