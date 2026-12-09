@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=67';
+import * as api from './api-client.js?v=70';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -1120,17 +1120,17 @@ function drawAndSaveDailyCard() {
 }
 
 function getCooldownRemaining(kind) {
+  const memRem = Math.max(0, Number(state?.cooldownUntil?.[kind] || 0) - Date.now());
   const limit = COOLDOWNS_MS[kind] || 0;
-  if (!limit) return 0;
-  try {
-    const map = JSON.parse(localStorage.getItem('klim_tarot_cooldowns') || '{}');
-    const lastTs = Number(map[kind] || 0);
-    if (!lastTs) return 0;
-    const rem = limit - (Date.now() - lastTs);
-    return rem > 0 ? rem : 0;
-  } catch (_) {
-    return 0;
+  let lsRem = 0;
+  if (limit) {
+    try {
+      const map = JSON.parse(localStorage.getItem('klim_tarot_cooldowns') || '{}');
+      const lastTs = Number(map[kind] || 0);
+      if (lastTs) lsRem = Math.max(0, limit - (Date.now() - lastTs));
+    } catch (_) {}
   }
+  return Math.max(memRem, lsRem);
 }
 
 function markCooldown(kind) {
@@ -2577,7 +2577,7 @@ function renderReadingResult(reading) {
     : buildSynthesis(reading.spreadName, reading.positions, reading.drawn, reading.question || '');
   const synEl = document.getElementById('synthesis-card');
   synEl.classList.toggle('tone-warning', syn.tone === 'warning');
-  const synInnerHtml = `
+  const synPrimaryHtml = `
     <div class="synthesis-top-row">
       <div class="synthesis-badge">${syn.tone === 'warning' ? '⚠️ ТРЕЗВЫЙ РАЗБОР' : '✦ ГЛАВНЫЙ СИНТЕЗ'}</div>
       <div class="synthesis-spread-pill">${escapeHtml(reading.spreadName)}</div>
@@ -2589,18 +2589,28 @@ function renderReadingResult(reading) {
         <div class="punchline-text">${escapeHtml(syn.keyAdvice || '')}</div>
       </div>
     </div>
-    <div class="synthesis-story-grid">
-      <div class="synthesis-mini-card">
-        <div class="synthesis-step-badge">1. СУТЬ КАРТИНЫ</div>
-        <p>${escapeHtml(syn.intro || '')}</p>
-      </div>
-      <div class="synthesis-mini-card">
-        <div class="synthesis-step-badge">2. ВЕКТОР И ПОСЛЕДСТВИЯ</div>
-        <p>${escapeHtml(syn.arc || '')}</p>
-      </div>
+    <div class="reading-micro-block">
+      <div class="synthesis-step-badge">1. СУТЬ КАРТИНЫ</div>
+      <div>${escapeHtml(syn.intro || '')}</div>
+    </div>
+  `;
+  const synDetailsInner = `
+    <div class="reading-micro-block">
+      <div class="synthesis-step-badge">2. ВЕКТОР И ПОСЛЕДСТВИЯ</div>
+      <div>${escapeHtml(syn.arc || '')}</div>
     </div>
     ${syn.blindSpot ? `<div class="synthesis-blindspot"><strong>🔍 Слепая зона и самообман:</strong> ${escapeHtml(syn.blindSpot)}</div>` : ''}
   `;
+  const synInnerHtml = fullSpreadPaywall
+    ? `${synPrimaryHtml}${synDetailsInner}`
+    : `${synPrimaryHtml}
+      <div class="tarot-spoiler-wrap">
+        <button type="button" class="tarot-spoiler-btn" aria-expanded="false" data-spoiler-toggle>
+          <span>🔮 Подробный вектор и слепая зона</span>
+          <span class="tarot-spoiler-arrow">▾</span>
+        </button>
+        <div class="tarot-spoiler-panel">${synDetailsInner}</div>
+      </div>`;
   if (fullSpreadPaywall) {
     synEl.innerHTML = `
       <div class="paywall-blur-wrap">
@@ -2621,6 +2631,15 @@ function renderReadingResult(reading) {
     });
   } else {
     synEl.innerHTML = synInnerHtml;
+    synEl.querySelectorAll('[data-spoiler-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playTap();
+        haptic('selection');
+        const expanded = btn.classList.toggle('is-expanded');
+        btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        btn.nextElementSibling?.classList.toggle('is-open', expanded);
+      });
+    });
   }
 
   // PRO Preview or Full PRO Matrix (учитываем реальные бонусы сервера + локальный остаток)
@@ -2683,7 +2702,7 @@ function renderReadingResult(reading) {
     });
   }
 
-  // Collapsible cards breakdown (No more walls of text!)
+  // Concise scannable card blocks with interactive Spoiler toggle (no walls of text!)
   const list = document.getElementById('interpretations-list');
   list.innerHTML = '';
   reading.drawn.forEach(({ card, reversed }, idx) => {
@@ -2692,12 +2711,12 @@ function renderReadingResult(reading) {
     const firstKw = meaning.split(',')[0].trim();
     const lead = getPositionLead(pos);
     const isInterpLocked = fullSpreadPaywall && idx >= 2;
+    const autoExpanded = hasProAccess() && state.isProMode && state.proAutoExpand && !isInterpLocked;
 
     const item = document.createElement('article');
-    const shouldAutoOpen = idx === 0 || (hasProAccess() && state.isProMode && state.proAutoExpand && !isInterpLocked);
-    item.className = `interp-card collapsible ${shouldAutoOpen ? 'is-open' : ''}${isInterpLocked ? ' is-paywall-blurred' : ''}`;
+    item.className = `interp-card collapsible ${autoExpanded ? 'is-open' : ''}${isInterpLocked ? ' is-paywall-blurred' : ''}`;
     item.innerHTML = `
-      <div class="interp-head" role="button" tabindex="0" aria-expanded="${idx === 0 ? 'true' : 'false'}">
+      <div class="interp-head" role="button" tabindex="0" aria-expanded="${autoExpanded ? 'true' : 'false'}">
         <div class="interp-head-left">
           <span class="interp-pos-tag">${idx + 1}. ${escapeHtml(pos.split('(')[0].trim())}</span>
           <div class="interp-card-title">
@@ -2708,9 +2727,6 @@ function renderReadingResult(reading) {
         </div>
         <div class="interp-head-right">
           <span class="card-orient-pill ${reversed ? 'rev' : ''}">${isInterpLocked ? '🔒 PRO' : reversed ? '🔄 Перевёрнутая' : '⬆️ Прямая'}</span>
-          <svg class="interp-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
         </div>
       </div>
 
@@ -2718,21 +2734,26 @@ function renderReadingResult(reading) {
         <span class="preview-lead">${escapeHtml(lead)}:</span> <strong>${escapeHtml(firstKw)}</strong> — ${escapeHtml(meaning.split('.')[0])}.
       </div>
 
-      <div class="interp-expanded-body${isInterpLocked ? ' paywall-blur-content' : ''}">
-        <div class="interp-expanded-inner">
-          <p class="interp-story">📖 <strong>Архетип и сюжет:</strong> ${escapeHtml(card.story)}</p>
-          ${
-            reversed
-              ? `<div class="interp-warning">⚠️ <strong>Теневой аспект:</strong> энергия аркана перевёрнута — она проявляется в скрытой, подавленной форме или требует честного взгляда внутрь себя.</div>`
-              : ''
-          }
-          <div class="interp-advice">🎯 <strong>Совет аркана:</strong> ${escapeHtml(card.advice)}</div>
+      ${isInterpLocked ? '' : `
+        <div class="tarot-spoiler-wrap">
+          <button type="button" class="tarot-spoiler-btn ${autoExpanded ? 'is-expanded' : ''}" aria-expanded="${autoExpanded ? 'true' : 'false'}" data-card-spoiler>
+            <span>📖 ${autoExpanded ? 'Свернуть подробности' : 'Подробная трактовка и совет'}</span>
+            <span class="tarot-spoiler-arrow">▾</span>
+          </button>
+          <div class="tarot-spoiler-panel ${autoExpanded ? 'is-open' : ''}">
+            <div class="reading-micro-block">📖 <strong>Архетип и контекст:</strong> ${escapeHtml(card.story)}</div>
+            ${
+              reversed
+                ? `<div class="reading-micro-block" style="border-left-color:#f43f5e;">⚠️ <strong>Теневой аспект:</strong> энергия аркана перевёрнута — проявляется скрыто или требует трезвого пересмотра.</div>`
+                : ''
+            }
+            <div class="reading-micro-block" style="border-left-color:#34d399;">🎯 <strong>Практический совет:</strong> ${escapeHtml(card.advice)}</div>
+          </div>
         </div>
-      </div>
+      `}
     `;
 
-    const head = item.querySelector('.interp-head');
-    head.addEventListener('click', () => {
+    const toggleCardSpoiler = () => {
       sound.playTap();
       if (isInterpLocked) {
         haptic('warning');
@@ -2740,8 +2761,24 @@ function renderReadingResult(reading) {
         navigateTo('plans');
         return;
       }
-      haptic('light');
-      item.classList.toggle('is-open');
+      haptic('selection');
+      const opened = item.classList.toggle('is-open');
+      const spoilerBtn = item.querySelector('[data-card-spoiler]');
+      const spoilerPanel = item.querySelector('.tarot-spoiler-panel');
+      if (spoilerBtn) {
+        spoilerBtn.classList.toggle('is-expanded', opened);
+        spoilerBtn.setAttribute('aria-expanded', opened ? 'true' : 'false');
+        const labelSpan = spoilerBtn.querySelector('span:first-child');
+        if (labelSpan) labelSpan.textContent = opened ? '📖 Свернуть подробности' : '📖 Подробная трактовка и совет';
+      }
+      spoilerPanel?.classList.toggle('is-open', opened);
+      item.querySelector('.interp-head')?.setAttribute('aria-expanded', opened ? 'true' : 'false');
+    };
+
+    item.querySelector('.interp-head')?.addEventListener('click', toggleCardSpoiler);
+    item.querySelector('[data-card-spoiler]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleCardSpoiler();
     });
 
     list.appendChild(item);
@@ -2855,12 +2892,15 @@ function renderFollowupChat(reading) {
   }
 
   if (msgList) {
-    msgList.innerHTML = followups.map((it, idx) => `
+    msgList.innerHTML = followups.map((it, idx) => {
+      const fq = it.question || it.q || '';
+      const fa = it.answer || it.a || '';
+      return `
       <div class="followup-msg-pair" data-fq-idx="${idx}" title="Открыть в окне">
-        <div class="followup-q">❓ ${escapeHtml(it.question || '')}</div>
-        <div class="followup-a">🔮 ${escapeHtml(it.answer || '')}</div>
-      </div>
-    `).join('') + (proActive && remaining === 0 ? '<div class="followup-done-note">Лимит 3 уточняющих вопроса для этого расклада использован.</div>' : '');
+        <div class="followup-q">❓ ${escapeHtml(fq)}</div>
+        <div class="followup-a">🔮 ${escapeHtml(fa)}</div>
+      </div>`;
+    }).join('') + (proActive && remaining === 0 ? '<div class="followup-done-note">Лимит 3 уточняющих вопроса для этого расклада использован.</div>' : '');
 
     msgList.querySelectorAll('[data-fq-idx]').forEach((el) => {
       el.style.cursor = 'pointer';
@@ -2868,7 +2908,7 @@ function renderFollowupChat(reading) {
         const it = followups[Number(el.dataset.fqIdx)];
         if (it) {
           haptic('selection');
-          openFollowupSquareModal(reading, it.question, it.answer, remaining);
+          openFollowupSquareModal(reading, it.question || it.q || '', it.answer || it.a || '', remaining);
         }
       });
     });
@@ -3850,14 +3890,12 @@ function renderHistory() {
         ${entry.question ? `<div style="font-size:12px;color:var(--text-muted);font-style:italic;">«${escapeHtml(entry.question)}»</div>` : ''}
         <div class="history-cards">${escapeHtml(cardNames.slice(0, 4).join(' · '))}${cardNames.length > 4 ? ` +${cardNames.length - 4}` : ''}</div>
         ${entry.note ? `<div class="diary-note-preview">📝 ${escapeHtml(entry.note)}</div>` : ''}
-        ${isMain ? `
           <div class="diary-outcome-row">
             <button type="button" class="outcome-pill ${entry.outcome === 'hit' ? 'active' : ''}" data-outcome="hit">✅ Сбылось</button>
             <button type="button" class="outcome-pill ${isInProg ? 'active' : ''}" data-outcome="in_progress">⏳ В процессе</button>
             <button type="button" class="outcome-pill ${entry.outcome === 'miss' ? 'active' : ''}" data-outcome="miss">❌ Не сбылось</button>
             <button type="button" class="outcome-pill" data-outcome="note">📝 Заметка</button>
           </div>
-        ` : ''}
       `;
 
       cardWrap.querySelector('.history-fav-btn')?.addEventListener('click', (e) => {
@@ -3895,26 +3933,24 @@ function renderHistory() {
         navigateTo('result');
       });
 
-      if (isMain) {
-        cardWrap.querySelectorAll('.outcome-pill').forEach((pill) => {
-          pill.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const act = pill.dataset.outcome;
-            if (act === 'note') {
-              const typed = window.prompt('Заметка к раскладу (что произошло на самом деле):', entry.note || '');
-              if (typed !== null) {
-                saveOutcomeMark(entry, entry.outcome || '', typed.trim());
-              }
-            } else {
-              const curIsSame = act === 'in_progress'
-                ? (entry.outcome === 'in_progress' || entry.outcome === 'partial')
-                : entry.outcome === act;
-              const nextOut = curIsSame ? '' : act;
-              saveOutcomeMark(entry, nextOut);
+      cardWrap.querySelectorAll('.outcome-pill').forEach((pill) => {
+        pill.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const act = pill.dataset.outcome;
+          if (act === 'note') {
+            const typed = window.prompt('Заметка к раскладу (что произошло на самом деле):', entry.note || '');
+            if (typed !== null) {
+              saveOutcomeMark(entry, entry.outcome || '', typed.trim());
             }
-          });
+          } else {
+            const curIsSame = act === 'in_progress'
+              ? (entry.outcome === 'in_progress' || entry.outcome === 'partial')
+              : entry.outcome === act;
+            const nextOut = curIsSame ? '' : act;
+            saveOutcomeMark(entry, nextOut);
+          }
         });
-      }
+      });
 
       container.appendChild(cardWrap);
     });
@@ -5320,7 +5356,25 @@ async function runCompatibilityCheck() {
           <span class="compat-block-title">${escapeHtml(blocks.attraction.title)}</span>
           <span class="compat-block-tag">${escapeHtml(blocks.attraction.cardName || '')}</span>
         </div>
-        <div class="compat-block-body">${escapeHtml(blocks.attraction.body)}</div>
+        ${(() => {
+          const fullTxt = String(blocks.attraction.body || '').trim();
+          const splitAt = fullTxt.indexOf('. ');
+          if (splitAt > 35 && fullTxt.length > splitAt + 35) {
+            const shortPart = fullTxt.slice(0, splitAt + 1);
+            const restPart = fullTxt.slice(splitAt + 2);
+            return `
+              <div class="compat-block-body">${escapeHtml(shortPart)}</div>
+              <div class="tarot-spoiler-wrap">
+                <button type="button" class="tarot-spoiler-btn" aria-expanded="false" data-compat-spoiler>
+                  <span>📖 Подробный разбор</span>
+                  <span class="tarot-spoiler-arrow">▾</span>
+                </button>
+                <div class="tarot-spoiler-panel"><div class="reading-micro-block">${escapeHtml(restPart)}</div></div>
+              </div>
+            `;
+          }
+          return `<div class="compat-block-body">${escapeHtml(fullTxt)}</div>`;
+        })()}
       </div>
 
       ${compatLocked ? `
@@ -5341,6 +5395,16 @@ async function runCompatibilityCheck() {
       <button class="btn-glass-secondary" id="btn-compat-love-spread">Глубокий расклад 💞</button>
     </div>
   `;
+
+  cardEl.querySelectorAll('[data-compat-spoiler]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playTap();
+      haptic('selection');
+      const expanded = btn.classList.toggle('is-expanded');
+      btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      btn.nextElementSibling?.classList.toggle('is-open', expanded);
+    });
+  });
 
   if (compatLocked) {
     document.getElementById('btn-unlock-compat-pro')?.addEventListener('click', () => {

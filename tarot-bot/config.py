@@ -49,7 +49,7 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=67"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=70"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 
 PROMO_VIDEO_PUBLIC_URL = os.environ.get(
@@ -69,7 +69,7 @@ ALLOWED_ORIGINS = [
 ]
 
 COOLDOWNS_SEC = {
-    "spread": int(os.environ.get("COOLDOWN_SPREAD_SEC", str(15 * 60))),
+    "spread": int(os.environ.get("COOLDOWN_SPREAD_SEC", "0")),
     "oracle": int(os.environ.get("COOLDOWN_ORACLE_SEC", str(5 * 60))),
     "friend": int(os.environ.get("COOLDOWN_FRIEND_SEC", str(10 * 60))),
 }

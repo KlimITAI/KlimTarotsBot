@@ -212,8 +212,8 @@ def init_db(db_path: Path | None = None) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_funnel_step ON funnel_events(step, ts DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_funnel_user ON funnel_events(user_id, id DESC)")
 
-    prune_events()
-    prune_funnel_events()
+    prune_events(db_path=db_path)
+    prune_funnel_events(db_path=db_path)
     logger.info("📦 База данных SQLite успешно инициализирована (WAL-режим активен)")
 
 

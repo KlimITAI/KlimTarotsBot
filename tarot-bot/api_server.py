@@ -61,7 +61,7 @@ def _cors_headers(request: web.Request) -> dict[str, str]:
     headers = {
         "Access-Control-Allow-Origin": origin if origin else "*",
         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Telegram-Init-Data, X-Bot-Auth, X-Dev-User-Id, Accept",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Telegram-Init-Data, X-Bot-Auth, X-Dev-User-Id, X-Client-Hint, Accept",
         "Access-Control-Max-Age": "86400",
     }
     if origin:
@@ -147,7 +147,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v67",
+        "version": "v70",
     })
 
 

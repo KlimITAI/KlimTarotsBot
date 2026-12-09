@@ -683,7 +683,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(10px + var(--safe-top)) 14px 10px;
+  gap: 4px;
+  padding: calc(10px + var(--safe-top)) 10px 10px;
   background: rgba(6, 5, 18, 0.82);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
@@ -693,9 +694,9 @@ button {
 .top-bar-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   min-width: 0;
-  flex: 1 1 0;
+  flex: 1 1 auto;
 }
 
 .top-bar-center {
@@ -703,31 +704,31 @@ button {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  margin: 0 6px;
+  margin: 0 2px;
 }
 
 .top-bar-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  flex: 1 1 0;
-  flex-shrink: 0;
+  gap: 4px;
+  flex: 0 0 auto;
 }
 
 .brand-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   cursor: pointer;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 .brand-logo-img {
-  width: 26px;
+  width: 20px;
   height: auto;
-  max-height: 24px;
+  max-height: 20px;
   object-fit: contain;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
   flex-shrink: 0;
@@ -750,35 +751,34 @@ button {
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 15.5px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.015em;
   color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 125px;
+  min-width: 0;
 }
 
 /* ── ЯРКИЙ ЖЁЛТЫЙ ПЕРЕКЛЮЧАТЕЛЬ ЭКСПЕРТНОГО РЕЖИМА (PRO) ── */
 .btn-pro-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 25px;
-  padding: 0 8px;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
   flex-shrink: 0;
   border-radius: 999px;
   background: rgba(250, 204, 21, 0.12);
   border: 1px solid rgba(250, 204, 21, 0.45);
   color: #facc15;
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
   cursor: pointer;
   box-shadow: 0 0 10px rgba(250, 204, 21, 0.22);
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-  flex-shrink: 0;
   user-select: none;
 }
 
@@ -983,8 +983,8 @@ button {
 }
 
 .icon-btn-compact {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 9px;
   padding: 0;
 }
@@ -1014,7 +1014,7 @@ button {
 
 #views-container {
   flex: 1;
-  padding: 16px 16px calc(114px + var(--safe-bottom));
+  padding: 16px 16px calc(128px + var(--safe-bottom));
 }
 
 .subview {
@@ -1424,10 +1424,11 @@ button {
 
 .pill-tab {
   flex: 0 0 auto;
-  padding: 8px 14px;
+  padding: 7px 11px;
   border-radius: var(--radius-pill);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--text-muted);
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border);
@@ -2894,19 +2895,19 @@ button {
 .zodiac-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 7px;
+  gap: 5px;
 }
 
 .zodiac-pill {
-  padding: 8px 4px 7px;
-  border-radius: 13px;
+  padding: 6px 3px 5px;
+  border-radius: 11px;
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
   transition: all 0.18s ease;
 }
 
@@ -2919,18 +2920,18 @@ button {
 }
 
 .zodiac-sym {
-  font-size: 18px;
-  line-height: 1.1;
+  font-size: 16px;
+  line-height: 1.05;
 }
 
 .zodiac-name {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--text-main);
 }
 
 .zodiac-dates {
-  font-size: 9px;
+  font-size: 8.5px;
   color: var(--text-faint);
 }
 
@@ -3948,7 +3949,8 @@ body.is-pro-mode .top-bar {
   transition: opacity 1.2s ease;
 }
 .main-bg-video.visible {
-  opacity: 0.18;
+  opacity: 0.065;
+  filter: brightness(0.62) saturate(0.8);
 }
 #main-chrome.hidden .main-bg-video {
   opacity: 0;
@@ -4100,7 +4102,9 @@ body.is-pro-mode .top-bar {
   background: radial-gradient(120% 120% at 50% 0%, #1f1138 0%, #0d0818 100%) !important;
   border-top: 1px solid rgba(224, 64, 251, 0.4) !important;
   box-shadow: 0 -12px 40px rgba(168, 85, 247, 0.25) !important;
-  padding-bottom: 28px !important;
+  padding-bottom: calc(20px + var(--safe-bottom)) !important;
+  max-height: 86dvh !important;
+  overflow-y: auto !important;
 }
 
 .gift-content {
@@ -4108,30 +4112,30 @@ body.is-pro-mode .top-bar {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 12px;
-  padding: 8px 4px;
+  gap: 8px;
+  padding: 4px 2px;
 }
 
 .gift-badge-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 14px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: rgba(224, 64, 251, 0.16);
   border: 1px solid rgba(224, 64, 251, 0.45);
   color: #f5d0fe;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .gift-hero-icon {
-  font-size: 54px;
+  font-size: 38px;
   line-height: 1;
-  margin-top: 2px;
-  filter: drop-shadow(0 0 16px rgba(250, 204, 21, 0.6));
+  margin-top: 0;
+  filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.55));
   animation: giftBounce 2.4s ease-in-out infinite;
 }
 
@@ -4142,7 +4146,7 @@ body.is-pro-mode .top-bar {
 
 .gift-title {
   font-family: var(--font-cinzel), serif;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 800;
   color: #fff;
   margin: 0;
@@ -4152,10 +4156,10 @@ body.is-pro-mode .top-bar {
 }
 
 .gift-subtitle {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-muted);
   max-width: 320px;
-  line-height: 1.45;
+  line-height: 1.38;
   margin: 0;
 }
 
@@ -4163,15 +4167,15 @@ body.is-pro-mode .top-bar {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  margin: 8px 0 4px;
+  gap: 5px;
+  margin: 4px 0 2px;
 }
 
 .gift-feat-item {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: 9px;
+  padding: 7px 10px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-md);
@@ -4201,8 +4205,8 @@ body.is-pro-mode .top-bar {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 8px 11px;
   background: linear-gradient(135deg, rgba(234, 179, 8, 0.12), rgba(168, 85, 247, 0.14));
   border: 1px dashed rgba(250, 204, 21, 0.45);
   border-radius: var(--radius-md);
@@ -4241,13 +4245,13 @@ body.is-pro-mode .top-bar {
 
 .btn-gift-claim {
   width: 100%;
-  margin-top: 6px;
-  padding: 15px 20px;
+  margin-top: 4px;
+  padding: 12px 16px;
   border-radius: var(--radius-pill);
   background: linear-gradient(135deg, #e040fb 0%, #7c3aed 50%, #4f46e5 100%);
   border: 1px solid rgba(255, 255, 255, 0.3);
   color: #fff;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.03em;
   box-shadow: 0 4px 20px rgba(168, 85, 247, 0.45);
@@ -6263,27 +6267,9 @@ body.is-pro-mode .top-bar {
 }
 
 
-/* ── Floating Exit to Home Button («✕» ниже настроек) ────────── */
+/* Retired floating duplicate exit circle that overlapped cards & AI chat; header + dock handle navigation cleanly */
 .btn-exit-to-home {
-  position: fixed;
-  top: calc(56px + var(--safe-top));
-  right: 14px;
-  z-index: 9998;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: rgba(20, 15, 42, 0.94);
-  border: 1.5px solid rgba(245, 201, 105, 0.55);
-  color: #fef08a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6), 0 0 12px rgba(245, 201, 105, 0.25);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
-  padding: 0;
+  display: none !important;
 }
 
 .btn-exit-to-home svg {
@@ -6915,6 +6901,15 @@ body.is-pro-mode .top-bar {
 
 .compat-tarot-mini.reversed img {
   transform: rotate(180deg);
+}
+
+.compat-tarot-mini.is-paywall-blurred img {
+  filter: blur(9px) brightness(0.42);
+  transform: scale(1.06);
+}
+
+.compat-tarot-mini.reversed.is-paywall-blurred img {
+  transform: rotate(180deg) scale(1.06);
 }
 
 .compat-tarot-pos {
@@ -8824,4 +8819,170 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 
 .glitch-script-fragment.is-lit {
   opacity: 0.95;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   ✨ v68 SPOILER MECHANIC, CLEAN SCROLLBARS & UX REFINEMENTS
+   ════════════════════════════════════════════════════════════════ */
+
+/* Sleek dark scrollbars across mobile/desktop containers (no harsh white bars) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(168, 85, 247, 0.32) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.34);
+  border-radius: 999px;
+}
+
+/* Compact wrap on profile history outcome pills */
+.history-item .diary-outcome-row {
+  margin-top: 8px;
+  gap: 5px;
+}
+
+.history-item .outcome-pill {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+/* Archive pill tabs wrap/fit cleanly at 360px-390px without clipping */
+#profile-archive-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  overflow-x: visible;
+}
+
+#profile-archive-tabs .pill-tab {
+  width: 100%;
+  justify-content: center;
+  padding: 7px 6px;
+  font-size: 11.5px;
+}
+
+/* Clean position badges on revealed cards so words don't clip abruptly */
+.card-pos-tag {
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+}
+
+#btn-auto-draw {
+  white-space: nowrap;
+}
+
+/* Interactive Spoiler Blocks — keep initial UI airy, expand on demand */
+.tarot-spoiler-wrap {
+  margin-top: 8px;
+}
+
+.tarot-spoiler-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(168, 85, 247, 0.11);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  color: #e9d5ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.14s ease;
+  text-align: left;
+}
+
+.tarot-spoiler-btn:active {
+  transform: scale(0.985);
+}
+
+.tarot-spoiler-btn.is-expanded {
+  background: rgba(245, 201, 105, 0.13);
+  border-color: rgba(245, 201, 105, 0.42);
+  color: #fef08a;
+}
+
+.tarot-spoiler-arrow {
+  font-size: 11px;
+  transition: transform 0.22s ease;
+  flex-shrink: 0;
+}
+
+.tarot-spoiler-btn.is-expanded .tarot-spoiler-arrow {
+  transform: rotate(180deg);
+}
+
+.tarot-spoiler-panel {
+  display: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+  animation: spoilerFadeIn 0.2s ease-out;
+}
+
+.tarot-spoiler-panel.is-open {
+  display: block;
+}
+
+@keyframes spoilerFadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.reading-micro-block {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border-left: 2.5px solid rgba(245, 201, 105, 0.55);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-soft);
+  margin-bottom: 7px;
+}
+
+.reading-micro-block:last-child {
+  margin-bottom: 0;
+}
+
+/* Guarantee Hero section hides completely without bleed behind glass cards */
+#view-hero.hidden {
+  display: none !important;
+}
+
+.pro-mini-guide-spoiler {
+  width: 100%;
+  text-align: left;
+  margin-top: 2px;
+}
+
+.pro-mini-guide-spoiler > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(168, 85, 247, 0.1);
+  border: 1px solid rgba(168, 85, 247, 0.26);
+  color: #e9d5ff;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pro-mini-guide-spoiler > summary::-webkit-details-marker {
+  display: none;
 }
