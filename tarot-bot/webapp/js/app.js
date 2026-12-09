@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=66';
+import * as api from './api-client.js?v=67';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -4334,6 +4334,7 @@ function bindEvents() {
 function openSettingsModal() {
   sound.playTap();
   haptic('light');
+  preloadGlitchEditAssets();
   const body = document.getElementById('modal-body');
   const proUnlocked = hasProAccess();
   const glowPresets = [
@@ -7270,13 +7271,13 @@ document.getElementById('btn-exit-to-home')?.addEventListener('click', () => {
    🎬 SECRET 10-TAP BEAT-SYNCED GLITCH EDIT ENGINE (v65 · 60FPS POOL)
    ════════════════════════════════════════════════════════════════ */
 
-const GLITCH_DURATION_MS = 15300;
+const GLITCH_DURATION_MS = 15000;
 const GLITCH_KICK_TIMES = [
-  0.06, 0.36, 0.63, 0.855, 1.11, 1.365, 1.65, 1.92, 2.19, 2.43,
-  2.895, 3.18, 3.435, 4.005, 4.56, 4.905, 5.13, 5.355, 5.7, 5.985,
-  6.27, 6.63, 6.96, 7.38, 7.65, 7.95, 8.505, 9.075, 9.3, 9.555,
-  9.93, 10.2, 10.485, 10.77, 11.07, 11.34, 11.595, 11.895, 12.12, 12.45,
-  13.035, 13.26, 13.59, 13.935, 14.31, 14.58, 14.895, 15.12,
+  0.195, 0.465, 0.78, 1.005, 1.23, 1.5, 1.725, 1.95, 2.19, 2.415,
+  2.85, 3.09, 3.435, 3.975, 4.23, 4.5, 4.725, 4.95, 5.25, 5.49,
+  5.76, 5.985, 6.24, 6.48, 6.735, 6.975, 7.365, 7.68, 7.92, 8.175,
+  8.445, 8.7, 9.045, 9.345, 9.615, 9.885, 10.185, 10.485, 10.74, 10.98,
+  11.31, 11.88, 12.135, 12.39, 12.66, 13.005, 13.275, 13.56, 13.83, 14.13, 14.43,
 ];
 
 // Only lightweight views for snappy zero-stutter hops (skipping 78-card gallery & heavy video views)
@@ -7363,6 +7364,14 @@ const glitchEditState = {
   wasBgmPlaying: false,
   pausedVideos: [],
   assetsPreloaded: false,
+  fetchPromise: null,
+  rawArrayBuffer: null,
+  decodedBuffer: null,
+  decodePromise: null,
+  ownCtx: null,
+  blobUrl: null,
+  webAudioSrc: null,
+  webAudioStartCtxTime: 0,
   poolsBuilt: false,
   cardPool: [],
   termPool: [],
@@ -7426,12 +7435,66 @@ function glitchHopView(viewName) {
   state.currentView = viewName;
 }
 
+function getGlitchAudioContext(createIfMissing = false) {
+  let ctx = sound?.ctx || glitchEditState.ownCtx || null;
+  if (!ctx && createIfMissing) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      ctx = new AC();
+      glitchEditState.ownCtx = ctx;
+    }
+  }
+  if (ctx && ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+  return ctx;
+}
+
+function ensureGlitchAudioDecoded() {
+  if (glitchEditState.decodedBuffer || glitchEditState.decodePromise) return;
+  const ctx = getGlitchAudioContext(true);
+  if (!glitchEditState.rawArrayBuffer || !ctx) return;
+  try {
+    const copy = glitchEditState.rawArrayBuffer.slice(0);
+    glitchEditState.decodePromise = ctx.decodeAudioData(copy).then((buf) => {
+      glitchEditState.decodedBuffer = buf;
+    }).catch(() => {});
+  } catch (_) {}
+}
+
 function preloadGlitchEditAssets() {
   const audioEl = document.getElementById('glitch-edit-audio');
   if (audioEl && audioEl.preload === 'none') {
     audioEl.preload = 'auto';
     try { audioEl.load(); } catch (_) {}
   }
+
+  // Fetch 206KB 15s edit track into RAM Blob + ArrayBuffer immediately so Tap 10 starts in <2ms
+  if (!glitchEditState.fetchPromise && typeof fetch === 'function') {
+    glitchEditState.fetchPromise = fetch('./assets/klim-glitch-edit.mp3?v=67', { cache: 'force-cache' })
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((ab) => {
+        if (!ab) return;
+        glitchEditState.rawArrayBuffer = ab;
+        if (!glitchEditState.blobUrl && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+          try {
+            const blob = new Blob([ab], { type: 'audio/mpeg' });
+            glitchEditState.blobUrl = URL.createObjectURL(blob);
+            if (audioEl && audioEl.dataset.ramReady !== '1') {
+              audioEl.dataset.ramReady = '1';
+              audioEl.src = glitchEditState.blobUrl;
+              audioEl.preload = 'auto';
+              audioEl.load();
+            }
+          } catch (_) {}
+        }
+        ensureGlitchAudioDecoded();
+      })
+      .catch(() => {});
+  } else {
+    ensureGlitchAudioDecoded();
+  }
+
   if (!glitchEditState.assetsPreloaded && Array.isArray(ALL_CARDS)) {
     glitchEditState.assetsPreloaded = true;
     const sample = ALL_CARDS.slice(0, 10);
@@ -7681,9 +7744,13 @@ function processGlitchAudioFrame() {
   const audioEl = document.getElementById('glitch-edit-audio');
   const nowPerf = performance.now();
   const wallElapsedSec = (nowPerf - glitchEditState.startPerf) / 1000;
-  const audioTimeSec = audioEl && !audioEl.paused && audioEl.currentTime > 0.02
-    ? audioEl.currentTime
-    : wallElapsedSec;
+  let audioTimeSec = wallElapsedSec;
+  const gCtx = getGlitchAudioContext(false);
+  if (glitchEditState.webAudioSrc && gCtx) {
+    audioTimeSec = Math.max(wallElapsedSec, gCtx.currentTime - glitchEditState.webAudioStartCtxTime);
+  } else if (audioEl && !audioEl.paused && audioEl.currentTime > 0.02) {
+    audioTimeSec = audioEl.currentTime;
+  }
 
   const remSec = Math.max(0, Math.ceil((GLITCH_DURATION_MS / 1000) - wallElapsedSec));
   if (remSec !== glitchEditState.lastHudSec) {
@@ -7734,6 +7801,14 @@ function stopGlitchEditMode() {
   if (glitchEditState.escapeHandler) {
     document.removeEventListener('keydown', glitchEditState.escapeHandler);
     glitchEditState.escapeHandler = null;
+  }
+
+  if (glitchEditState.webAudioSrc) {
+    try {
+      glitchEditState.webAudioSrc.stop();
+      glitchEditState.webAudioSrc.disconnect();
+    } catch (_) {}
+    glitchEditState.webAudioSrc = null;
   }
 
   const audioEl = document.getElementById('glitch-edit-audio');
@@ -7813,12 +7888,38 @@ function startGlitchEditMode() {
   const timerEl = document.getElementById('glitch-hud-timer');
   if (timerEl) timerEl.textContent = '00:15';
 
-  const audioEl = document.getElementById('glitch-edit-audio');
-  if (audioEl) {
-    audioEl.preload = 'auto';
-    audioEl.volume = 0.56;
-    audioEl.currentTime = 0;
-    audioEl.play().catch(() => {});
+  // Play instantaneously (<2ms) from pre-decoded Web Audio RAM buffer, falling back to RAM Blob / <audio>
+  let startedViaWebAudio = false;
+  const gCtx = getGlitchAudioContext(true);
+  if (glitchEditState.decodedBuffer && gCtx) {
+    try {
+      const srcNode = gCtx.createBufferSource();
+      const gainNode = gCtx.createGain();
+      srcNode.buffer = glitchEditState.decodedBuffer;
+      gainNode.gain.value = 0.56;
+      srcNode.connect(gainNode);
+      gainNode.connect(gCtx.destination);
+      glitchEditState.webAudioStartCtxTime = gCtx.currentTime;
+      srcNode.start(0);
+      glitchEditState.webAudioSrc = srcNode;
+      startedViaWebAudio = true;
+    } catch (_) {
+      glitchEditState.webAudioSrc = null;
+    }
+  }
+
+  if (!startedViaWebAudio) {
+    const audioEl = document.getElementById('glitch-edit-audio');
+    if (audioEl) {
+      if (glitchEditState.blobUrl && audioEl.dataset.ramReady !== '1') {
+        audioEl.dataset.ramReady = '1';
+        audioEl.src = glitchEditState.blobUrl;
+      }
+      audioEl.preload = 'auto';
+      audioEl.volume = 0.56;
+      audioEl.currentTime = 0;
+      audioEl.play().catch(() => {});
+    }
   }
 
   glitchEditState.escapeHandler = (e) => {
@@ -7851,7 +7952,9 @@ function initSecretLogoGlitchTrigger() {
     glitchEditState.lastTapTs = now;
     glitchEditState.tapCount += 1;
 
-    if (glitchEditState.tapCount >= 4) {
+    if (glitchEditState.tapCount >= 1) {
+      sound?._ensureCtx?.();
+      getGlitchAudioContext(true);
       preloadGlitchEditAssets();
     }
 
