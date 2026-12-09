@@ -75,6 +75,13 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   if (uid) {
     headers['X-Dev-User-Id'] = uid;
   }
+  try {
+    const u = window.Telegram?.WebApp?.initDataUnsafe?.user;
+    if (u && (u.username || u.first_name)) {
+      const hint = u.username ? `@${u.username}` : u.first_name;
+      headers['X-Client-Hint'] = encodeURIComponent(String(hint).slice(0, 48));
+    }
+  } catch (_) {}
   if (body !== null) {
     headers['Content-Type'] = 'application/json';
   }
@@ -105,9 +112,18 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   }
 }
 
-export function apiBootstrap() {
+export async function apiBootstrap() {
   const tzOffset = -new Date().getTimezoneOffset();
-  return request('GET', `/api/bootstrap?tzOffset=${encodeURIComponent(tzOffset)}`);
+  const url = `/api/bootstrap?tzOffset=${encodeURIComponent(tzOffset)}`;
+  try {
+    return await request('GET', url, null, 26000);
+  } catch (err) {
+    if (err?.name === 'AbortError' || !err?.status) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return request('GET', url, null, 28000);
+    }
+    throw err;
+  }
 }
 
 export function apiDrawDaily() {
@@ -148,6 +164,10 @@ export function apiAskNavigator(query) {
 
 export function apiLogFunnel(step, detail = '', sessionId = '') {
   return request('POST', '/api/analytics/funnel', { step, detail, sessionId }, 6000);
+}
+
+export function apiLogClicks(clicks = []) {
+  return request('POST', '/api/analytics/click', { clicks }, 5000);
 }
 
 export function apiGetAdminFunnel(days = 30) {

@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=61';
+import * as api from './api-client.js?v=62';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -83,6 +83,7 @@ setTimeout(applyTelegramSettings, 350);
 setTimeout(applyTelegramSettings, 1200);
 
 function haptic(type = 'light') {
+  if (localStorage.getItem('klim_tarot_haptic') === 'off') return;
   if (!tg?.HapticFeedback) return;
   try {
     if (type === 'selection' && typeof tg.HapticFeedback.selectionChanged === 'function') {
@@ -96,6 +97,7 @@ function haptic(type = 'light') {
 }
 
 function spawnSparkles(targetEl, count = 12) {
+  if (localStorage.getItem('klim_tarot_sparkles') === 'off') return;
   if (!targetEl || !targetEl.getBoundingClientRect) return;
   const rect = targetEl.getBoundingClientRect();
   if (!rect.width && !rect.height) return;
@@ -123,15 +125,15 @@ function spawnSparkles(targetEl, count = 12) {
 class SoundEngine {
   constructor() {
     this.enabled = localStorage.getItem('klim_tarot_sound') !== 'off';
-    // Фоновая музыка отключена по умолчанию, чтобы не перебивать плеер пользователя на телефоне
-    this.bgmEnabled = localStorage.getItem('klim_tarot_bgm') === 'on';
-    const rawVol = localStorage.getItem('klim_tarot_vol_v2');
+    // Тихий фоновый режим по умолчанию (10% громкости) — играет мягко и не перебивает пользователя
+    this.bgmEnabled = localStorage.getItem('klim_tarot_bgm_v2') !== 'off';
+    const rawVol = localStorage.getItem('klim_tarot_vol_v3');
     const savedPct = rawVol !== null ? Number(rawVol) : NaN;
-    this.volumePercent = Number.isFinite(savedPct) && savedPct >= 0 && savedPct <= 100 ? savedPct : 55;
+    this.volumePercent = Number.isFinite(savedPct) && savedPct >= 0 && savedPct <= 100 ? savedPct : 10;
 
-    const rawSfx = localStorage.getItem('klim_tarot_sfx_vol');
+    const rawSfx = localStorage.getItem('klim_tarot_sfx_vol_v2');
     const savedSfx = rawSfx !== null ? Number(rawSfx) : NaN;
-    this.sfxVolumePercent = Number.isFinite(savedSfx) && savedSfx >= 0 && savedSfx <= 100 ? savedSfx : 80;
+    this.sfxVolumePercent = Number.isFinite(savedSfx) && savedSfx >= 0 && savedSfx <= 100 ? savedSfx : 16;
 
     this.ctx = null;
     this.bgm = null;
@@ -154,7 +156,7 @@ class SoundEngine {
   setSfxVolumePercent(pct) {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
     this.sfxVolumePercent = clamped;
-    localStorage.setItem('klim_tarot_sfx_vol', String(clamped));
+    localStorage.setItem('klim_tarot_sfx_vol_v2', String(clamped));
     if (clamped > 0 && !this.enabled) {
       this.enabled = true;
       localStorage.setItem('klim_tarot_sound', 'on');
@@ -164,11 +166,11 @@ class SoundEngine {
 
   _sfxScale() {
     if (!this.enabled || this.sfxVolumePercent <= 0) return 0;
-    return this.sfxVolumePercent / 100;
+    return Math.pow(this.sfxVolumePercent / 100, 1.35);
   }
 
   _pctToGain(pct) {
-    return Math.max(0, Math.min(0.85, (pct / 100) * 0.85));
+    return Math.max(0, Math.min(0.36, Math.pow(pct / 100, 1.45) * 0.36));
   }
 
   _applyBgmLevel(level) {
@@ -204,16 +206,16 @@ class SoundEngine {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
     this.volumePercent = clamped;
     this.bgmTargetVol = this._pctToGain(clamped);
-    localStorage.setItem('klim_tarot_vol_v2', String(clamped));
+    localStorage.setItem('klim_tarot_vol_v3', String(clamped));
 
     if (clamped === 0) {
       this.bgmEnabled = false;
-      localStorage.setItem('klim_tarot_bgm', 'off');
+      localStorage.setItem('klim_tarot_bgm_v2', 'off');
       if (this.bgm && !this.bgm.paused) this._fadeBgmTo(0, 260, true);
       return clamped;
     }
     this.bgmEnabled = true;
-    localStorage.setItem('klim_tarot_bgm', 'on');
+    localStorage.setItem('klim_tarot_bgm_v2', 'on');
     if (!this.enabled) {
       this.enabled = true;
       localStorage.setItem('klim_tarot_sound', 'on');
@@ -230,16 +232,16 @@ class SoundEngine {
 
   toggleBgm() {
     this.bgmEnabled = !this.bgmEnabled;
-    localStorage.setItem('klim_tarot_bgm', this.bgmEnabled ? 'on' : 'off');
+    localStorage.setItem('klim_tarot_bgm_v2', this.bgmEnabled ? 'on' : 'off');
     if (this.bgmEnabled) {
       if (!this.enabled) {
         this.enabled = true;
         localStorage.setItem('klim_tarot_sound', 'on');
       }
       if (this.volumePercent <= 0) {
-        this.volumePercent = 55;
-        this.bgmTargetVol = this._pctToGain(55);
-        localStorage.setItem('klim_tarot_vol_v2', '55');
+        this.volumePercent = 10;
+        this.bgmTargetVol = this._pctToGain(10);
+        localStorage.setItem('klim_tarot_vol_v3', '10');
       }
       this._playCurrentTrack(true);
     } else if (this.bgm && !this.bgm.paused) {
@@ -362,7 +364,7 @@ class SoundEngine {
       localStorage.setItem('klim_tarot_sound', 'on');
     }
     this.bgmEnabled = true;
-    localStorage.setItem('klim_tarot_bgm', 'on');
+    localStorage.setItem('klim_tarot_bgm_v2', 'on');
     const audio = this._ensureBgm();
     audio.pause();
     audio.currentTime = 0;
@@ -406,8 +408,8 @@ class SoundEngine {
     const scale = this._sfxScale();
     if (scale <= 0) return;
 
-    // Смягчённая комфортная громкость: отчётливо слышна в динамике смартфона, но не бьёт по ушам (0.18)
-    const targetVol = Math.max(0.04, Math.min(0.24, 0.18 * (scale > 0 ? scale : 0.8)));
+    // Сверхмягкая комфортная громкость перехода при запуске
+    const targetVol = Math.max(0.015, Math.min(0.14, 0.08 * (scale > 0 ? scale : 0.2)));
 
     const ctx = this._ensureCtx();
     if (ctx) {
@@ -1462,8 +1464,58 @@ const state = {
   precheckStates: [],
   funnelSessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
   funnelViewedReadings: new Set(),
+  glowTheme: localStorage.getItem('klim_tarot_glow_theme') || 'classic', // 'classic' | 'gradient' | 'neon' | 'aurora'
+  glowIntensity: (() => {
+    const raw = localStorage.getItem('klim_tarot_glow_intensity');
+    const n = raw !== null ? Number(raw) : 65;
+    return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 65;
+  })(),
+  hapticsEnabled: localStorage.getItem('klim_tarot_haptic') !== 'off',
+  sparklesEnabled: localStorage.getItem('klim_tarot_sparkles') !== 'off',
+  proTone: localStorage.getItem('klim_tarot_pro_tone') || 'direct', // 'direct' | 'deep'
+  proAutoExpand: localStorage.getItem('klim_tarot_pro_auto_expand') === 'on',
 };
 state.isProMode = hasProAccess() && (localStorage.getItem('klim_tarot_pro_mode') !== 'false');
+
+function applyGlowTheme(theme = 'classic', notifyIfLocked = false) {
+  let target = ['classic', 'gradient', 'neon', 'aurora'].includes(theme) ? theme : 'classic';
+  if (target === 'aurora' && !hasProAccess()) {
+    if (notifyIfLocked) {
+      haptic('warning');
+      showToast('⚡ «Космическая аура» доступна в PRO');
+      document.getElementById('card-modal')?.classList.add('hidden');
+      navigateTo('plans');
+    }
+    target = 'gradient';
+  }
+  state.glowTheme = target;
+  localStorage.setItem('klim_tarot_glow_theme', target);
+  document.body.classList.toggle('glow-mode-gradient', target === 'gradient');
+  document.body.classList.toggle('glow-mode-neon', target === 'neon');
+  document.body.classList.toggle('glow-mode-aurora', target === 'aurora');
+}
+
+function applyGlowIntensity(pct = 65) {
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  state.glowIntensity = clamped;
+  localStorage.setItem('klim_tarot_glow_intensity', String(clamped));
+  document.documentElement.style.setProperty('--glow-scale', String((clamped / 100).toFixed(2)));
+}
+
+function applySparklesEnabled(on = true) {
+  state.sparklesEnabled = Boolean(on);
+  localStorage.setItem('klim_tarot_sparkles', state.sparklesEnabled ? 'on' : 'off');
+  document.body.classList.toggle('no-sparkles', !state.sparklesEnabled);
+}
+
+function applyHapticsEnabled(on = true) {
+  state.hapticsEnabled = Boolean(on);
+  localStorage.setItem('klim_tarot_haptic', state.hapticsEnabled ? 'on' : 'off');
+}
+
+applyGlowIntensity(state.glowIntensity);
+applyGlowTheme(state.glowTheme, false);
+applySparklesEnabled(state.sparklesEnabled);
 
 function trackFunnelStep(step, detail = '') {
   try {
@@ -2642,7 +2694,8 @@ function renderReadingResult(reading) {
     const isInterpLocked = fullSpreadPaywall && idx >= 2;
 
     const item = document.createElement('article');
-    item.className = `interp-card collapsible ${idx === 0 ? 'is-open' : ''}${isInterpLocked ? ' is-paywall-blurred' : ''}`;
+    const shouldAutoOpen = idx === 0 || (hasProAccess() && state.isProMode && state.proAutoExpand && !isInterpLocked);
+    item.className = `interp-card collapsible ${shouldAutoOpen ? 'is-open' : ''}${isInterpLocked ? ' is-paywall-blurred' : ''}`;
     item.innerHTML = `
       <div class="interp-head" role="button" tabindex="0" aria-expanded="${idx === 0 ? 'true' : 'false'}">
         <div class="interp-head-left">
@@ -3088,8 +3141,11 @@ function renderProResultMatrix(reading, perms = null) {
     const serverShadowAspect = reading.extras?.shadowAspect;
     const fallbackShadowAspect = revCards.length > 0
       ? `Слив энергии и самообман идут через перевёрнутый аркан «${revCards[0].card.name}»: человек избегает прямого решения и надеется, что ситуация разрешится сама (${revCards[0].card.reversed.split('.')[0]}).`
-      : `Скрытый утечка ресурса через фоновую карту «${shadowCard.name}»: чрезмерные ожидания от внешнего контроля тормозят ваш собственный шаг (${shadowCard.advice}).`;
-    const aspectText = serverShadowAspect || fallbackShadowAspect;
+      : `Скрытая утечка ресурса через фоновую карту «${shadowCard.name}»: чрезмерные ожидания от внешнего контроля тормозят ваш собственный шаг (${shadowCard.advice}).`;
+    let aspectText = serverShadowAspect || fallbackShadowAspect;
+    if (state.proTone === 'deep') {
+      aspectText += ` Глубокий фокус: отследите, какую именно выгоду или защиту даёт вам избегание в связке с «${shadowCard.name}».`;
+    }
     if (allowShadow && aspectText) {
       shadowAspectBox.classList.remove('hidden');
       shadowAspectText.textContent = aspectText;
@@ -4279,13 +4335,24 @@ function openSettingsModal() {
   sound.playTap();
   haptic('light');
   const body = document.getElementById('modal-body');
+  const proUnlocked = hasProAccess();
+  const glowPresets = [
+    { key: 'classic', label: '✦ Классика' },
+    { key: 'gradient', label: '🌈 Градиент' },
+    { key: 'neon', label: '⚡ Неон' },
+    { key: 'aurora', label: proUnlocked ? '🌌 Живая аура' : '🌌 Аура (PRO)' },
+  ];
 
   body.innerHTML = `
     <h2 style="margin:0 0 14px;font-family:var(--font-display);font-size:28px;">Настройки</h2>
 
     <div class="settings-block">
+      <div class="settings-section-title">
+        <span>🔊 Звук и атмосфера</span>
+        <button type="button" class="btn-tuner-settings" id="settings-next-track">Следующий трек ⏭</button>
+      </div>
       <div class="settings-row-head">
-        <span class="settings-label">Фоновая музыка (не мешает плееру)</span>
+        <span class="settings-label">Фоновая музыка (изначально тихо)</span>
         <span class="settings-val" id="settings-vol-label">${sound.bgmEnabled ? `${sound.volumePercent}%` : 'Выкл'}</span>
       </div>
       <input
@@ -4298,8 +4365,8 @@ function openSettingsModal() {
         value="${sound.bgmEnabled ? sound.volumePercent : 0}"
       />
 
-      <div class="settings-row-head" style="margin-top:14px;">
-        <span class="settings-label">Громкость эффектов (тапы, карты)</span>
+      <div class="settings-row-head" style="margin-top:12px;">
+        <span class="settings-label">Громкость эффектов</span>
         <span class="settings-val" id="settings-sfx-label">${sound.enabled ? sound.sfxVolumePercent : 0}%</span>
       </div>
       <input
@@ -4312,22 +4379,123 @@ function openSettingsModal() {
         value="${sound.enabled ? sound.sfxVolumePercent : 0}"
       />
 
-      <div class="settings-audio-btns" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="btn-glass-secondary" id="settings-bgm-toggle">
+      <div class="settings-audio-btns" style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" class="btn-glass-secondary" id="settings-bgm-toggle">
           ${sound.bgmEnabled ? '🔇 Выкл музыку' : '🎵 Вкл музыку'}
         </button>
-        <button class="btn-glass-secondary" id="settings-sound-toggle">
+        <button type="button" class="btn-glass-secondary" id="settings-sound-toggle">
           ${sound.enabled ? 'Выключить звуки' : 'Включить звуки'}
         </button>
       </div>
     </div>
 
-    <div class="support-admin-card">
+    <div class="settings-block" style="margin-top:12px;">
+      <div class="settings-section-title">
+        <span>✨ Подсветка интерфейса (Неон и Градиент)</span>
+      </div>
+      <div class="settings-chips-grid" id="settings-glow-presets">
+        ${glowPresets.map((p) => `
+          <button type="button" class="settings-glow-btn ${state.glowTheme === p.key ? 'active' : ''}" data-glow-preset="${p.key}">${p.label}</button>
+        `).join('')}
+      </div>
+
+      <div class="settings-row-head">
+        <span class="settings-label">Интенсивность подсветки</span>
+        <span class="settings-val" id="settings-glow-val">${state.glowIntensity}%</span>
+      </div>
+      <input
+        type="range"
+        id="settings-glow-slider"
+        class="volume-slider"
+        min="0"
+        max="100"
+        step="1"
+        value="${state.glowIntensity}"
+      />
+
+      <div class="settings-switch-row" style="margin-top:10px;">
+        <div class="settings-switch-meta">
+          <strong>Звёздный космос и искры</strong>
+          <span>Мерцание фона и частицы при выборе карт</span>
+        </div>
+        <button type="button" class="settings-toggle-pill ${state.sparklesEnabled ? 'is-on' : ''}" id="settings-sparkles-toggle" aria-pressed="${state.sparklesEnabled ? 'true' : 'false'}"></button>
+      </div>
+
+      <div class="settings-switch-row">
+        <div class="settings-switch-meta">
+          <strong>Тактильный отклик (вибрация)</strong>
+          <span>Лёгкий импульс при тапах и перевороте карт</span>
+        </div>
+        <button type="button" class="settings-toggle-pill ${state.hapticsEnabled ? 'is-on' : ''}" id="settings-haptic-toggle" aria-pressed="${state.hapticsEnabled ? 'true' : 'false'}"></button>
+      </div>
+    </div>
+
+    <div class="settings-pro-card">
+      <div class="settings-section-title">
+        <span>⚡ Настройки режима PRO</span>
+        ${proUnlocked
+          ? '<span style="font-size:11px;color:#34d399;">✓ АКТИВЕН</span>'
+          : '<button type="button" class="btn-tuner-settings" id="settings-open-plans">Открыть PRO →</button>'}
+      </div>
+
+      <div class="settings-switch-row" style="border-top:none;padding-top:2px;">
+        <div class="settings-switch-meta">
+          <strong>Экспертный режим PRO</strong>
+          <span>Матрица 4 стихий, Дно колоды и Теневой аспект</span>
+        </div>
+        <button type="button" class="settings-toggle-pill ${state.isProMode ? 'is-on' : ''}" id="settings-pro-mode-toggle" aria-pressed="${state.isProMode ? 'true' : 'false'}"></button>
+      </div>
+
+      <div style="margin-top:8px;">
+        <span class="settings-label" style="font-size:12px;">Стиль рубашки колоды</span>
+        <div class="settings-mini-chips" id="settings-deck-style-chips">
+          <button type="button" class="pro-chip ${state.deckStyle === 'classic' ? 'active' : ''}" data-set-style="classic">Классика</button>
+          <button type="button" class="pro-chip ${state.deckStyle === 'dark' ? 'active' : ''}" data-set-style="dark">🌑 Тёмное Таро</button>
+          <button type="button" class="pro-chip ${state.deckStyle === 'neon' ? 'active' : ''}" data-set-style="neon">⚡ Неон</button>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <span class="settings-label" style="font-size:12px;">Выборка колоды для расклада</span>
+        <div class="settings-mini-chips" id="settings-pro-deck-chips">
+          <button type="button" class="pro-chip ${state.proDeckMode === 'all' ? 'active' : ''}" data-set-deck="all">Все 78</button>
+          <button type="button" class="pro-chip ${state.proDeckMode === 'major' ? 'active' : ''}" data-set-deck="major">22 Старших</button>
+          <button type="button" class="pro-chip ${state.proDeckMode === 'minor' ? 'active' : ''}" data-set-deck="minor">56 Младших</button>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <span class="settings-label" style="font-size:12px;">Перевёрнутые карты</span>
+        <div class="settings-mini-chips" id="settings-pro-rev-chips">
+          <button type="button" class="pro-chip ${state.proReversals === 0.5 ? 'active' : ''}" data-set-rev="0.5">50%</button>
+          <button type="button" class="pro-chip ${state.proReversals === 0.25 ? 'active' : ''}" data-set-rev="0.25">25%</button>
+          <button type="button" class="pro-chip ${state.proReversals === 0 ? 'active' : ''}" data-set-rev="0">Только прямые</button>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <span class="settings-label" style="font-size:12px;">Подача трактовок</span>
+        <div class="settings-mini-chips" id="settings-pro-tone-chips">
+          <button type="button" class="pro-chip ${state.proTone === 'direct' ? 'active' : ''}" data-set-tone="direct">⚖️ Трезвый аналитик</button>
+          <button type="button" class="pro-chip ${state.proTone === 'deep' ? 'active' : ''}" data-set-tone="deep">🧠 Психологический фокус</button>
+        </div>
+      </div>
+
+      <div class="settings-switch-row" style="margin-top:10px;">
+        <div class="settings-switch-meta">
+          <strong>Автораскрытие всех карт</strong>
+          <span>Открывать все позиции расклада сразу без тапа</span>
+        </div>
+        <button type="button" class="settings-toggle-pill ${state.proAutoExpand ? 'is-on' : ''}" id="settings-autoexpand-toggle" aria-pressed="${state.proAutoExpand ? 'true' : 'false'}"></button>
+      </div>
+    </div>
+
+    <div class="support-admin-card" style="margin-top:12px;">
       <div class="support-admin-title">Возникли проблемы или вопросы?</div>
       <p class="support-admin-desc">
         Если что-то не открывается, есть идея по улучшению или нужна помощь — напишите администратору напрямую в Telegram.
       </p>
-      <button class="support-admin-btn" id="btn-contact-admin">
+      <button type="button" class="support-admin-btn" id="btn-contact-admin">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 5L2 12.5l7 2.5 2.5 7L21 5z" stroke-linejoin="round"/>
           <path d="M9 15l12-10" stroke-linecap="round"/>
@@ -4373,6 +4541,14 @@ function openSettingsModal() {
     updateSoundIcon();
   });
 
+  document.getElementById('settings-next-track')?.addEventListener('click', () => {
+    const tr = sound.nextTrack();
+    if (volLabel) volLabel.textContent = `${sound.volumePercent}%`;
+    if (bgmBtn) bgmBtn.textContent = '🔇 Выкл музыку';
+    updateSoundIcon();
+    showToast(`🎵 Трек ${tr.index}/${tr.total}: ${tr.name}`);
+  });
+
   toggleBtn?.addEventListener('click', () => {
     const on = sound.toggle();
     updateSoundIcon();
@@ -4383,6 +4559,117 @@ function openSettingsModal() {
     if (sfxSlider) sfxSlider.value = String(shownSfx);
     if (sfxLabel) sfxLabel.textContent = `${shownSfx}%`;
     toggleBtn.textContent = on ? 'Выключить звуки' : 'Включить звуки';
+  });
+
+  // Glow Presets & Slider
+  document.querySelectorAll('#settings-glow-presets [data-glow-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('selection');
+      applyGlowTheme(btn.dataset.glowPreset || 'classic', true);
+      document.querySelectorAll('#settings-glow-presets [data-glow-preset]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.glowPreset === state.glowTheme);
+      });
+    });
+  });
+
+  document.getElementById('settings-glow-slider')?.addEventListener('input', (e) => {
+    applyGlowIntensity(e.target.value);
+    const valEl = document.getElementById('settings-glow-val');
+    if (valEl) valEl.textContent = `${state.glowIntensity}%`;
+  });
+
+  const spBtn = document.getElementById('settings-sparkles-toggle');
+  spBtn?.addEventListener('click', () => {
+    applySparklesEnabled(!state.sparklesEnabled);
+    haptic('selection');
+    spBtn.classList.toggle('is-on', state.sparklesEnabled);
+    spBtn.setAttribute('aria-pressed', state.sparklesEnabled ? 'true' : 'false');
+  });
+
+  const hapBtn = document.getElementById('settings-haptic-toggle');
+  hapBtn?.addEventListener('click', () => {
+    applyHapticsEnabled(!state.hapticsEnabled);
+    if (state.hapticsEnabled) haptic('medium');
+    hapBtn.classList.toggle('is-on', state.hapticsEnabled);
+    hapBtn.setAttribute('aria-pressed', state.hapticsEnabled ? 'true' : 'false');
+  });
+
+  // PRO Settings inside Modal
+  const guardPro = () => {
+    if (hasProAccess()) return true;
+    haptic('warning');
+    showToast('⚡ Доступно в подписке PRO');
+    document.getElementById('card-modal')?.classList.add('hidden');
+    navigateTo('plans');
+    return false;
+  };
+
+  document.getElementById('settings-open-plans')?.addEventListener('click', () => {
+    document.getElementById('card-modal')?.classList.add('hidden');
+    navigateTo('plans');
+  });
+
+  const proModeBtn = document.getElementById('settings-pro-mode-toggle');
+  proModeBtn?.addEventListener('click', () => {
+    if (!guardPro()) return;
+    state.isProMode = !state.isProMode;
+    localStorage.setItem('klim_tarot_pro_mode', state.isProMode ? 'true' : 'false');
+    haptic('selection');
+    proModeBtn.classList.toggle('is-on', state.isProMode);
+    updateProModeUI();
+  });
+
+  document.querySelectorAll('#settings-deck-style-chips [data-set-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.setStyle || 'classic';
+      if (next !== 'classic' && !guardPro()) return;
+      applyDeckStyle(next, false);
+      haptic('selection');
+      document.querySelectorAll('#settings-deck-style-chips [data-set-style]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.setStyle === state.deckStyle);
+      });
+    });
+  });
+
+  document.querySelectorAll('#settings-pro-deck-chips [data-set-deck]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!guardPro()) return;
+      state.proDeckMode = btn.dataset.setDeck || 'all';
+      localStorage.setItem('klim_tarot_pro_deck', state.proDeckMode);
+      haptic('selection');
+      document.querySelectorAll('#settings-pro-deck-chips [data-set-deck]').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('#pro-deck-chips .pro-chip').forEach((b) => b.classList.toggle('active', b.dataset.deck === state.proDeckMode));
+    });
+  });
+
+  document.querySelectorAll('#settings-pro-rev-chips [data-set-rev]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!guardPro()) return;
+      state.proReversals = parseFloat(btn.dataset.setRev);
+      localStorage.setItem('klim_tarot_pro_rev', String(state.proReversals));
+      haptic('selection');
+      document.querySelectorAll('#settings-pro-rev-chips [data-set-rev]').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('#pro-rev-chips .pro-chip').forEach((b) => b.classList.toggle('active', parseFloat(b.dataset.rev) === state.proReversals));
+    });
+  });
+
+  document.querySelectorAll('#settings-pro-tone-chips [data-set-tone]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!guardPro()) return;
+      state.proTone = btn.dataset.setTone === 'deep' ? 'deep' : 'direct';
+      localStorage.setItem('klim_tarot_pro_tone', state.proTone);
+      haptic('selection');
+      document.querySelectorAll('#settings-pro-tone-chips [data-set-tone]').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  const autoExpBtn = document.getElementById('settings-autoexpand-toggle');
+  autoExpBtn?.addEventListener('click', () => {
+    if (!guardPro()) return;
+    state.proAutoExpand = !state.proAutoExpand;
+    localStorage.setItem('klim_tarot_pro_auto_expand', state.proAutoExpand ? 'on' : 'off');
+    haptic('selection');
+    autoExpBtn.classList.toggle('is-on', state.proAutoExpand);
   });
 
   document.getElementById('btn-contact-admin')?.addEventListener('click', () => {
@@ -6903,6 +7190,67 @@ document.getElementById('btn-refresh-funnel')?.addEventListener('click', () => {
   loadOwnerFunnelAnalytics();
 });
 
+document.getElementById('btn-draw-open-settings')?.addEventListener('click', () => {
+  openSettingsModal();
+});
+
+let _clickQueue = [];
+let _clickFlushTimer = null;
+let _lastClickSig = '';
+let _lastClickTs = 0;
+
+function flushClickQueue() {
+  if (_clickFlushTimer) {
+    clearTimeout(_clickFlushTimer);
+    _clickFlushTimer = null;
+  }
+  if (_clickQueue.length === 0) return;
+  const batch = _clickQueue.splice(0, 15);
+  try {
+    api.apiLogClicks(batch).catch(() => {});
+  } catch (_) {}
+}
+
+function initReadableClickTracker() {
+  document.addEventListener('click', (e) => {
+    const target = e.target?.closest?.(
+      'button, a[href], [role="button"], .spread-row, .featured-card, .psych-guide-card, .plan-card, .dock-item, .hero-chip, .pickable-card, .tarot-flip-card'
+    );
+    if (!target) return;
+
+    let label =
+      target.dataset?.track ||
+      target.getAttribute?.('aria-label') ||
+      target.querySelector?.('.spread-row-title, .featured-title, .psych-guide-title, .card-face-name, span')?.textContent ||
+      target.textContent ||
+      target.id ||
+      '';
+    label = String(label).replace(/\s+/g, ' ').trim();
+    if (!label && target.classList.contains('pickable-card')) label = 'Карта из веера';
+    if (!label) return;
+    if (label.length > 75) label = label.slice(0, 72) + '...';
+
+    const viewTitle = VIEW_TITLES[state.currentView] || state.currentView || 'Экран';
+    const sig = `${viewTitle}|${label}`;
+    const now = Date.now();
+    if (sig === _lastClickSig && now - _lastClickTs < 450) return;
+    _lastClickSig = sig;
+    _lastClickTs = now;
+
+    _clickQueue.push({ view: viewTitle, target: label });
+    if (_clickQueue.length >= 4) {
+      flushClickQueue();
+    } else if (!_clickFlushTimer) {
+      _clickFlushTimer = setTimeout(flushClickQueue, 1200);
+    }
+  }, { capture: true, passive: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushClickQueue();
+  });
+}
+
+initReadableClickTracker();
 initAiNavigator();
 updateProDaysUI();
 renderShardsUI();

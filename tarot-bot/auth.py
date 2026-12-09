@@ -130,8 +130,10 @@ def extract_user_from_request(request, bot_token: str = "") -> dict | None:
                 "is_owner": is_owner,
                 "verified": True,
             }
-        # При явной попытке подсунуть невалидный initData — не даём fallback
-        return None
+        # Если initData просрочен или пустой, разрешаем падение к подписанному ботом токену (Step 2)
+        bot_auth_probe = request.headers.get("X-Bot-Auth", "").strip()
+        if not bot_auth_probe:
+            return None
 
     # 2) Проверка подписанного ботом токена (поддержка ReplyKeyboard WebApp кнопки)
     bot_auth = request.headers.get("X-Bot-Auth", "").strip()

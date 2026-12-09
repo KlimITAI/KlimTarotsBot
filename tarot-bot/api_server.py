@@ -16,6 +16,7 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 from aiohttp import web
 
@@ -146,7 +147,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v61",
+        "version": "v62",
     })
 
 
@@ -253,13 +254,14 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
     history_locked = max(0, history_total - len(history_rows))
 
     daily_payload = None
+    now_ts = time.time()
+    if len(_LAST_OPEN_LOG) > 1500:
+        cutoff = now_ts - 3600
+        for k in [k for k, ts in _LAST_OPEN_LOG.items() if ts < cutoff]:
+            _LAST_OPEN_LOG.pop(k, None)
+
     if uid:
-        now_ts = time.time()
-        if len(_LAST_OPEN_LOG) > 1500:
-            cutoff = now_ts - 3600
-            for k in [k for k, ts in _LAST_OPEN_LOG.items() if ts < cutoff]:
-                _LAST_OPEN_LOG.pop(k, None)
-        if now_ts - _LAST_OPEN_LOG.get(uid, 0.0) >= 600:
+        if now_ts - _LAST_OPEN_LOG.get(uid, 0.0) >= 45:
             _LAST_OPEN_LOG[uid] = now_ts
             database.log_user_event(
                 uid,
@@ -269,6 +271,15 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
                 "Вход в приложение",
             )
             database.log_funnel_step(uid, "app_opened", detail="bootstrap", dedupe_sec=300)
+    else:
+        if now_ts - _LAST_OPEN_LOG.get(0, 0.0) >= 45:
+            _LAST_OPEN_LOG[0] = now_ts
+            hint = unquote((request.headers.get("X-Client-Hint", "") or "").strip())[:60]
+            det = f"Вход без initData ({hint})" if hint else "Вход без initData"
+            database.log_user_event(0, "", "Гость", "Mini App", det)
+            database.log_funnel_step(0, "app_opened", detail="guest", dedupe_sec=300)
+
+    if uid:
         daily_row = database.get_daily_card(uid, period["periodKey"])
         if daily_row:
             card = tarot_engine.CARD_BY_ID.get(daily_row["card_id"])
@@ -355,7 +366,13 @@ async def handle_daily(request: web.Request) -> web.Response:
             question=period["position"],
             source="webapp",
         )
-        database.log_user_event(uid, user["username"], user["first_name"], "daily_card", f"{card['id']}:{rev}")
+        database.log_user_event(
+            uid,
+            user["username"],
+            user["first_name"],
+            "Карта дня",
+            f"Открыта «{card['name']}» ({'перевёрнутая' if rev else 'прямая'})",
+        )
         ref_activated = _fire_referral_activation(uid)
 
     return web.json_response({
@@ -479,7 +496,11 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
         )
         reading["readingId"] = reading_id
         database.log_user_event(
-            uid, user["username"], user["first_name"], f"spread:{spread_key}", f"cards={len(reading['drawn'])}"
+            uid,
+            user["username"],
+            user["first_name"],
+            "Расклад",
+            f"«{reading['spreadName']}» ({len(reading['drawn'])} карт)",
         )
         database.log_funnel_step(uid, "cards_drawn", detail=str(spread_key))
         ref_activated = _fire_referral_activation(uid)
@@ -546,7 +567,13 @@ async def handle_oracle_ask(request: web.Request) -> web.Response:
             source="webapp",
         )
         result["readingId"] = reading_id
-        database.log_user_event(uid, user["username"], user["first_name"], "oracle", result["verdict"]["verdict"])
+        database.log_user_event(
+            uid,
+            user["username"],
+            user["first_name"],
+            "Оракул Да/Нет",
+            f"Ответ «{result['verdict']['verdict']}» ({result['card']['name']})",
+        )
 
     result["cooldownsMs"] = _effective_cooldowns(uid, is_pro, user["is_owner"])
     return web.json_response(result)
@@ -573,7 +600,9 @@ async def handle_wheel_spin(request: web.Request) -> web.Response:
     elif sec_type == "feature_elements":
         bonus_until_ms = int(database.grant_bonus(uid, "elements", config.WHEEL_BONUS_SEC) * 1000)
 
-    database.log_user_event(uid, user["username"], user["first_name"], "wheel_spin", f"sector={sector['label']}")
+    database.log_user_event(
+        uid, user["username"], user["first_name"], "Колесо Фортуны", f"Выпал сектор «{sector['label']}»"
+    )
 
     return web.json_response({
         "status": "ok",
@@ -600,7 +629,9 @@ async def handle_wheel_forge(request: web.Request) -> web.Response:
 
     payments.grant_subscription(uid, "shards_forge", config.SHARDS_PRO_DAYS, config.STATS_DB_PATH)
     wheel = database.get_wheel_and_shards(uid)
-    database.log_user_event(uid, user["username"], user["first_name"], "forge_shards", "+2_days")
+    database.log_user_event(
+        uid, user["username"], user["first_name"], "Осколки Судьбы", "Обмен 5 осколков на +2 дня PRO"
+    )
 
     return web.json_response({
         "status": "ok",
@@ -739,7 +770,14 @@ async def handle_reading_followup(request: web.Request) -> web.Response:
     else:
         followups = [{"question": question, "answer": answer}]
 
-    database.log_user_event(uid, user["username"], user["first_name"], "reading_followup", f"rid={reading_id}")
+    sp_lbl = spread_name or "Расклад"
+    database.log_user_event(
+        uid,
+        user["username"],
+        user["first_name"],
+        "Уточнение в модалке",
+        f"«{sp_lbl}» (#{reading_id or 'активный'}): {question[:80]}",
+    )
     database.log_funnel_step(uid, "followup_asked", detail=f"rid={reading_id or spread_name[:40]}")
     return web.json_response({
         "status": "ok",
@@ -795,8 +833,8 @@ async def handle_compat_analyze(request: web.Request) -> web.Response:
         )
         result["readingId"] = reading_id
         database.log_user_event(
-            uid, user["username"], user["first_name"], "compatibility",
-            f"{pa['sign']['name']}+{pb['sign']['name']}={result['score']}%",
+            uid, user["username"], user["first_name"], "Совместимость",
+            f"{pa['sign']['name']} + {pb['sign']['name']} ({result['score']}%)",
         )
 
     result["compatLocked"] = not has_full
@@ -896,8 +934,8 @@ async def handle_payments_create_invoice(request: web.Request) -> web.Response:
                 uid,
                 user["username"],
                 user["first_name"],
-                "payment_invoice",
-                f"{plan_key}:{method}:{invoice['amount']}",
+                "Оплата PRO",
+                f"Создан счёт: {plan_key} · {method.upper()} · {invoice['amount']}",
             )
             database.log_funnel_step(uid, "payment_initiated", detail=f"{plan_key}:{method}")
         return web.json_response({"status": "ok", **invoice})
@@ -928,7 +966,14 @@ async def handle_ai_navigator(request: web.Request) -> web.Response:
         first_name=user.get("first_name", ""),
     )
     if uid:
-        database.log_user_event(uid, user["username"], user["first_name"], "ai_navigator", sp_key)
+        sp_title = res.get("recommendedSpread", {}).get("name", sp_key)
+        database.log_user_event(
+            uid,
+            user["username"],
+            user["first_name"],
+            "AI-навигатор",
+            f"Подбор расклада «{sp_title}» по запросу: {query[:60]}",
+        )
     return web.json_response({"status": "ok", **res})
 
 
@@ -962,6 +1007,34 @@ async def handle_funnel_log(request: web.Request) -> web.Response:
     return web.json_response({"status": "ok", "logged": logged})
 
 
+async def handle_click_log(request: web.Request) -> web.Response:
+    """Логирует понятные клики по интерфейсу Mini App с указанием экрана и кнопки."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    body = await request.json() if request.can_read_body else {}
+    items = body.get("clicks") if isinstance(body.get("clicks"), list) else [body]
+    uname = user.get("username", "")
+    fname = user.get("first_name", "")
+
+    saved = 0
+    for item in items[:15]:
+        if not isinstance(item, dict):
+            continue
+        target = str(item.get("target") or "").strip()[:110]
+        view = str(item.get("view") or "").strip()[:50]
+        if not target:
+            continue
+        detail = f"{view} → {target}" if view else target
+        if uid > 0:
+            database.log_user_event(uid, uname, fname, "Клик", detail[:200])
+            saved += 1
+        elif view or target:
+            database.log_user_event(0, "", "Гость", "Клик", detail[:200])
+            saved += 1
+
+    return web.json_response({"status": "ok", "logged": saved})
+
+
 async def handle_admin_funnel(request: web.Request) -> web.Response:
     """Детализированная сводка воронки и точек отвала (доступна только владельцу/админу)."""
     user = await _authenticate(request, allow_guest=False)
@@ -990,6 +1063,7 @@ def create_api_app() -> web.Application:
     app.router.add_post("/api/reading/followup", handle_reading_followup)
     app.router.add_post("/api/ai/navigator", handle_ai_navigator)
     app.router.add_post("/api/analytics/funnel", handle_funnel_log)
+    app.router.add_post("/api/analytics/click", handle_click_log)
     app.router.add_get("/api/admin/funnel", handle_admin_funnel)
     app.router.add_post("/api/draw/oracle", handle_oracle_ask)
     app.router.add_post("/api/oracle/ask", handle_oracle_ask)

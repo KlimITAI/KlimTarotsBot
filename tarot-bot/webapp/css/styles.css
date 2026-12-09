@@ -8089,3 +8089,232 @@ body.deck-style-neon .tarot-face-front .card-face-name {
   font-size: 12px;
   color: #fde68a;
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v62: Подсветка интерфейса (Градиент / Неон / Аура) и PRO-настройки
+   ══════════════════════════════════════════════════════════════ */
+
+:root {
+  --glow-scale: 0.65;
+}
+
+.ambient-glow {
+  opacity: calc(0.55 * var(--glow-scale));
+  transition: opacity 0.35s ease, background 0.45s ease, filter 0.35s ease;
+}
+
+body.no-sparkles .tarot-sparkle-particle {
+  display: none !important;
+}
+
+body.no-sparkles #cosmos-canvas {
+  opacity: 0.2 !important;
+}
+
+/* Градиентная подсветка: перелив золота, аметиста и мадженты */
+body.glow-mode-gradient {
+  background: radial-gradient(circle at 18% 8%, rgba(168, 85, 247, calc(0.24 * var(--glow-scale))), transparent 42%),
+              radial-gradient(circle at 85% 75%, rgba(245, 201, 105, calc(0.22 * var(--glow-scale))), transparent 45%),
+              #060512;
+}
+
+body.glow-mode-gradient .glow-gold {
+  background: radial-gradient(circle, rgba(245, 201, 105, 0.65), rgba(224, 64, 251, 0.22) 55%, transparent 72%);
+}
+
+body.glow-mode-gradient .glow-magenta {
+  background: radial-gradient(circle, rgba(232, 121, 249, 0.56), rgba(34, 211, 238, 0.18) 58%, transparent 74%);
+}
+
+body.glow-mode-gradient .spread-row,
+body.glow-mode-gradient .profile-hero-card,
+body.glow-mode-gradient .synthesis-card,
+body.glow-mode-gradient .plan-card,
+body.glow-mode-gradient .ai-nav-card {
+  border-color: rgba(245, 201, 105, calc(0.32 + 0.28 * var(--glow-scale)));
+  box-shadow: 0 10px 30px rgba(139, 92, 246, calc(0.22 * var(--glow-scale))),
+              inset 0 0 18px rgba(245, 201, 105, calc(0.08 * var(--glow-scale)));
+}
+
+/* Неоновая подсветка: яркие циан-фиолетовые контуры и кибер-ореолы */
+body.glow-mode-neon .ambient-glow {
+  filter: blur(82px) saturate(1.45);
+}
+
+body.glow-mode-neon .glow-gold {
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.62), rgba(168, 85, 247, 0.25) 55%, transparent 72%);
+}
+
+body.glow-mode-neon .glow-magenta {
+  background: radial-gradient(circle, rgba(224, 64, 251, 0.68), transparent 70%);
+}
+
+body.glow-mode-neon .glow-cyan {
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.68), transparent 70%);
+}
+
+body.glow-mode-neon .spread-row,
+body.glow-mode-neon .psych-guide-card,
+body.glow-mode-neon .psych-precheck-card,
+body.glow-mode-neon .ai-nav-card,
+body.glow-mode-neon .profile-hero-card,
+body.glow-mode-neon .synthesis-card,
+body.glow-mode-neon .bottom-dock {
+  border-color: rgba(34, 211, 238, calc(0.35 + 0.4 * var(--glow-scale)));
+  box-shadow: 0 0 calc(22px * var(--glow-scale)) rgba(34, 211, 238, 0.34),
+              0 0 calc(32px * var(--glow-scale)) rgba(224, 64, 251, 0.22);
+}
+
+body.glow-mode-neon .btn-fusion-primary {
+  box-shadow: 0 0 calc(26px * var(--glow-scale)) rgba(224, 64, 251, 0.55),
+              0 0 calc(14px * var(--glow-scale)) rgba(34, 211, 238, 0.45);
+}
+
+/* Космическая аура (PRO): плавная цветовая пульсация фона */
+@keyframes auroraPulse {
+  0%, 100% { filter: blur(85px) hue-rotate(0deg) saturate(1.25); }
+  50% { filter: blur(95px) hue-rotate(36deg) saturate(1.55); }
+}
+
+body.glow-mode-aurora .ambient-glow {
+  animation: auroraPulse 9s ease-in-out infinite;
+}
+
+body.glow-mode-aurora .profile-hero-card,
+body.glow-mode-aurora .synthesis-card,
+body.glow-mode-aurora .ai-nav-card,
+body.glow-mode-aurora .bottom-dock {
+  border-color: rgba(245, 201, 105, calc(0.45 * var(--glow-scale) + 0.2));
+  box-shadow: 0 0 calc(28px * var(--glow-scale)) rgba(168, 85, 247, 0.42),
+              inset 0 0 18px rgba(34, 211, 238, calc(0.14 * var(--glow-scale)));
+}
+
+/* Внутри модалки Настроек */
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fde68a;
+  margin-bottom: 10px;
+}
+
+.settings-chips-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.settings-glow-btn {
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  color: #ede9fe;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.settings-glow-btn:active {
+  transform: scale(0.95);
+}
+
+.settings-glow-btn.active {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.32), rgba(245, 201, 105, 0.22));
+  border-color: rgba(245, 201, 105, 0.65);
+  color: #fff;
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.35);
+}
+
+.settings-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.settings-switch-meta strong {
+  display: block;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.settings-switch-meta span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.settings-toggle-pill {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.22s ease, border-color 0.22s ease, transform 0.14s ease;
+}
+
+.settings-toggle-pill::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease;
+}
+
+.settings-toggle-pill:active {
+  transform: scale(0.93);
+}
+
+.settings-toggle-pill.is-on {
+  background: linear-gradient(135deg, #a855f7, #f5c969);
+  border-color: rgba(245, 201, 105, 0.7);
+}
+
+.settings-toggle-pill.is-on::after {
+  transform: translateX(20px);
+  background: #fff;
+}
+
+.settings-pro-card {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(139, 92, 246, 0.14), rgba(14, 11, 29, 0.92));
+  border: 1px solid rgba(245, 201, 105, 0.34);
+}
+
+.settings-mini-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.btn-tuner-settings {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(245, 201, 105, 0.14);
+  border: 1px solid rgba(245, 201, 105, 0.35);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}

@@ -896,7 +896,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=61"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=62"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -1167,34 +1167,20 @@ def init_stats_db() -> None:
 def log_user_event(user, action: str, detail: str = "") -> None:
     if not user:
         return
-    now_iso = datetime.now(MSK_TZ).strftime("%Y-%m-%d %H:%M:%S")
     uid = user.id
     username = user.username or ""
     first_name = user.first_name or "Без имени"
     try:
-        with sqlite3.connect(STATS_DB_PATH) as conn:
-            conn.execute(
-                """
-                INSERT INTO users (user_id, username, first_name, first_seen, last_seen, total_events)
-                VALUES (?, ?, ?, ?, ?, 1)
-                ON CONFLICT(user_id) DO UPDATE SET
-                    username = excluded.username,
-                    first_name = excluded.first_name,
-                    last_seen = excluded.last_seen,
-                    total_events = users.total_events + 1
-                """,
-                (uid, username, first_name, now_iso, now_iso),
-            )
-            conn.execute(
-                """
-                INSERT INTO events (ts, user_id, username, first_name, action, detail)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (now_iso, uid, username, first_name, action, detail[:200]),
-            )
-            conn.commit()
+        database.log_user_event(
+            user_id=uid,
+            username=username,
+            first_name=first_name,
+            action=action,
+            detail=detail,
+            db_path=STATS_DB_PATH,
+        )
     except Exception as exc:
-        logger.warning("Ошибка записи в stats.db: %s", exc)
+        logger.warning("Ошибка записи события в stats.db: %s", exc)
 
 
 def _describe_callback(data: str) -> tuple[str, str]:
@@ -1247,13 +1233,58 @@ async def track_update(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         log_user_event(user, action, detail)
 
 
+_EVENT_ACTION_NAMES = {
+    "daily_card": "🌗 Карта дня",
+    "oracle": "💎 Оракул «Да/Нет»",
+    "wheel_spin": "🎡 Колесо Фортуны",
+    "forge_shards": "🔮 Обмен осколков",
+    "reading_followup": "💬 Уточнение по раскладу",
+    "compatibility": "💞 Совместимость",
+    "payment_invoice": "💳 Переход к оплате",
+    "ai_navigator": "🤖 AI-навигатор",
+    "Mini App": "📱 Mini App",
+    "Клик": "👆 Нажал",
+    "Расклад": "🃏 Расклад",
+    "Карта дня": "🌗 Карта дня",
+    "Оракул Да/Нет": "💎 Оракул «Да/Нет»",
+    "Колесо Фортуны": "🎡 Колесо Фортуны",
+    "Осколки Судьбы": "🔮 Осколки Судьбы",
+    "Уточнение в модалке": "💬 Уточнение в модалке",
+    "Совместимость": "💞 Совместимость",
+    "Оплата PRO": "💳 Оплата PRO",
+    "AI-навигатор": "🤖 AI-навигатор",
+}
+
+
+def format_human_event(action: str, detail: str) -> str:
+    """Переводит технические коды событий в понятный человеку русский вид для /logs и /user."""
+    act = str(action or "").strip()
+    det = str(detail or "").strip()
+    if act.startswith("spread:"):
+        sp_key = act.split(":", 1)[1]
+        sp_name = (tarot_engine.SPREADS.get(sp_key) or {}).get("name") or sp_key
+        return f"🃏 Расклад: {sp_name}" + (f" ({det.replace('cards=', 'карт: ')})" if det else "")
+
+    human_act = _EVENT_ACTION_NAMES.get(act, act)
+    if act == "reading_followup" and det.startswith("rid="):
+        det = f"по раскладу #{det.split('=', 1)[1]}"
+    elif act == "wheel_spin" and det.startswith("sector="):
+        det = f"выпал сектор «{det.split('=', 1)[1]}»"
+    elif act == "forge_shards" and det == "+2_days":
+        det = "обмен на +2 дня PRO"
+    elif act == "ai_navigator" and det in tarot_engine.SPREADS:
+        det = f"подобран «{tarot_engine.SPREADS[det]['name']}»"
+
+    return f"{human_act} · {det}" if det else human_act
+
+
 def build_stats_report() -> str:
     now_msk = datetime.now(MSK_TZ)
     today_prefix = now_msk.strftime("%Y-%m-%d")
     day_ago = (now_msk - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
     week_ago = (now_msk - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
 
-    with sqlite3.connect(STATS_DB_PATH) as conn:
+    with database.get_conn(STATS_DB_PATH) as conn:
         total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         active_today = conn.execute(
             "SELECT COUNT(*) FROM users WHERE last_seen LIKE ?", (f"{today_prefix}%",)
@@ -1305,7 +1336,7 @@ def build_stats_report() -> str:
     if top_actions:
         lines.append("\n🏆 *Популярные действия:*")
         for action, detail, cnt in top_actions:
-            label = f"{action}: {detail}" if detail else action
+            label = format_human_event(action, detail)
             lines.append(f"• {escape_md(label)} — *{cnt}*")
 
     if recent_users:
@@ -1353,9 +1384,9 @@ def build_funnel_report(days: int = 30) -> str:
     return "\n".join(lines)
 
 
-def build_logs_report(limit: int = 20) -> str:
+def build_logs_report(limit: int = 25) -> str:
     limit = max(5, min(40, limit))
-    with sqlite3.connect(STATS_DB_PATH) as conn:
+    with database.get_conn(STATS_DB_PATH) as conn:
         rows = conn.execute(
             """
             SELECT ts, first_name, username, action, detail
@@ -1369,12 +1400,12 @@ def build_logs_report(limit: int = 20) -> str:
     if not rows:
         return "📋 *Логи действий*\n\nПока событий нет. После первых нажатий они появятся здесь."
 
-    lines = [f"📋 *Последние {len(rows)} событий (МСК):*\n"]
+    lines = [f"📋 *Последние {len(rows)} действий (куда нажимали):*\n"]
     for ts, fname, uname, action, detail in rows:
         short_ts = ts[11:16] if len(ts) >= 16 else ts
         short_day = ts[5:10] if len(ts) >= 10 else ""
         tag = f"@{escape_md(uname)}" if uname else escape_md(fname)
-        what = f"{action}: {detail}" if detail else action
+        what = format_human_event(action, detail)
         lines.append(f"`{short_day} {short_ts}` · {tag} → {escape_md(what)}")
 
     return "\n".join(lines)
@@ -1426,7 +1457,7 @@ def get_user_card_data(user_id: int) -> dict | None:
                 (user_id,),
             ).fetchone()[0]
             last_events = conn.execute(
-                "SELECT ts, action, detail FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 5",
+                "SELECT ts, action, detail FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 8",
                 (user_id,),
             ).fetchall()
             return {
@@ -1583,7 +1614,7 @@ def build_user_card_text(card: dict) -> str:
     if card["last_events"]:
         for ev_ts, ev_act, ev_det in card["last_events"]:
             short_ts = ev_ts[11:16] if len(ev_ts) >= 16 else ev_ts
-            act_str = f"{ev_act}: {ev_det}" if ev_det else ev_act
+            act_str = format_human_event(ev_act, ev_det)
             lines.append(f"• `{short_ts}` — {escape_md(act_str)}")
     else:
         lines.append("• _Событий пока нет_")
@@ -3657,7 +3688,7 @@ def main():
     logger.info("🔮 Mystic Tarot Bot запущен! Нажмите Ctrl+C для остановки.")
     app.run_polling(
         allowed_updates=Update.ALL_TYPES,
-        drop_pending_updates=True,
+        drop_pending_updates=False,
         timeout=10,
         poll_interval=0.5,
         bootstrap_retries=-1,
