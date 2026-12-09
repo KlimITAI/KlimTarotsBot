@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=65';
+import * as api from './api-client.js?v=66';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -1713,8 +1713,8 @@ function triggerCardBurstTransition(targetView, navOptions = {}) {
     { src: './assets/cards/m17.webp', dx: -68, dy: -52, initRot: -12, rot: -42, scale: 1.32, z: 240, delay: 0 },   // XVII Звезда (top-left)
     { src: './assets/cards/m19.webp', dx: 68, dy: -54, initRot: 14, rot: 40, scale: 1.30, z: 220, delay: 25 },    // XIX Солнце (top-right)
     { src: './assets/cards/m10.webp', dx: 0, dy: -66, initRot: 2, rot: 8, scale: 1.42, z: 300, delay: 15 },       // X Колесо Фортуны (center-up)
-    { src: './assets/cards/m0.webp',  dx: -74, dy: 6, initRot: -8, rot: -52, scale: 1.34, z: 250, delay: 40 },    // 0 Шут (mid-left)
-    { src: './assets/cards/m1.webp',  dx: 74, dy: 10, initRot: 10, rot: 48, scale: 1.34, z: 260, delay: 35 },     // I Маг (mid-right)
+    { src: './assets/cards/m00.webp', dx: -74, dy: 6, initRot: -8, rot: -52, scale: 1.34, z: 250, delay: 40 },    // 0 Шут (mid-left)
+    { src: './assets/cards/m01.webp', dx: 74, dy: 10, initRot: 10, rot: 48, scale: 1.34, z: 260, delay: 35 },     // I Маг (mid-right)
     { src: './assets/cards/m21.webp', dx: -62, dy: 58, initRot: -16, rot: -32, scale: 1.28, z: 210, delay: 55 },  // XXI Мир (bottom-left)
     { src: './assets/cards/w01.webp', dx: 62, dy: 56, initRot: 18, rot: 36, scale: 1.26, z: 200, delay: 50 },    // Туз Жезлов (bottom-right)
   ];
@@ -7502,7 +7502,7 @@ function ensureGlitchPools() {
       cardEl.innerHTML = `
         <div class="glitch-card-face glitch-card-back"></div>
         <div class="glitch-card-face glitch-card-front">
-          <img src="./assets/cards/the_fool.webp" alt="" decoding="async" />
+          <img src="./assets/cards/m00.webp" alt="" decoding="async" />
           <div class="glitch-card-label"></div>
         </div>
       `;
@@ -7584,7 +7584,7 @@ function pulsePooledTarotCard(beatIdx) {
   const lbl = el.querySelector('.glitch-card-label');
   if (img && img.dataset.cardId !== card.id) {
     img.dataset.cardId = card.id;
-    img.src = card.img || './assets/cards/the_fool.webp';
+    img.src = card.img || './assets/cards/m00.webp';
   }
   if (lbl) lbl.textContent = card.name || '';
 

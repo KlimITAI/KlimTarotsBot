@@ -22,7 +22,7 @@ function resolveApiBase() {
 }
 
 const API_BASE = resolveApiBase();
-const REQUEST_TIMEOUT_MS = 14000;
+const REQUEST_TIMEOUT_MS = 22000;
 
 function getInitData() {
   return window.Telegram?.WebApp?.initData || '';
@@ -107,6 +107,19 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
       throw err;
     }
     return data;
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const timeoutErr = new Error('Сервер просыпается после паузы — повторите запрос через пару секунд.');
+      timeoutErr.name = 'AbortError';
+      timeoutErr.code = 'timeout';
+      throw timeoutErr;
+    }
+    if (!err?.status && err instanceof TypeError) {
+      const netErr = new Error('Слабое соединение с сервером — проверьте интернет и повторите.');
+      netErr.code = 'network_error';
+      throw netErr;
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
