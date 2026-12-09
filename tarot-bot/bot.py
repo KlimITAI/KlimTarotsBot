@@ -908,7 +908,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=57"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=58"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -1643,8 +1643,20 @@ def admin_user_card_keyboard(uid: int, is_banned: bool, is_pro: bool) -> InlineK
     return InlineKeyboardMarkup(kb)
 
 
+def clear_events_logs() -> int:
+    """Очищает таблицу логов events и возвращает количество удалённых записей."""
+    try:
+        with sqlite3.connect(STATS_DB_PATH) as conn:
+            cur = conn.execute("DELETE FROM events")
+            conn.commit()
+            return cur.rowcount or 0
+    except Exception as exc:
+        logger.warning("Ошибка очистки логов: %s", exc)
+        return 0
+
+
 def admin_panel_keyboard(active: str = "stats") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
+    rows = [
         [
             InlineKeyboardButton("🔄 Обновить", callback_data=f"admin_{active}"),
             InlineKeyboardButton(
@@ -1652,10 +1664,15 @@ def admin_panel_keyboard(active: str = "stats") -> InlineKeyboardMarkup:
                 callback_data="admin_logs" if active == "stats" else "admin_stats",
             ),
         ],
-        [
-            InlineKeyboardButton("« Главная админки", callback_data="admin_dashboard"),
-        ],
+    ]
+    if active == "logs":
+        rows.append([
+            InlineKeyboardButton("🧹 Очистить логи", callback_data="admin_clear_logs"),
+        ])
+    rows.append([
+        InlineKeyboardButton("« Главная админки", callback_data="admin_dashboard"),
     ])
+    return InlineKeyboardMarkup(rows)
 
 
 async def cmd_admin(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1855,6 +1872,19 @@ async def cmd_logs(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     text = build_logs_report(20)
     await update.message.reply_text(text, reply_markup=admin_panel_keyboard("logs"), parse_mode=ParseMode.MARKDOWN)
+
+
+async def cmd_clearlogs(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Очищает историю логов событий."""
+    uid = update.effective_user.id if update.effective_user else 0
+    if uid not in ADMIN_IDS:
+        return
+    deleted = clear_events_logs()
+    await update.message.reply_text(
+        f"🧹 *Логи очищены* (удалено записей: {deleted}).\nНовые входы и действия появятся здесь автоматически.",
+        reply_markup=admin_panel_keyboard("logs"),
+        parse_mode=ParseMode.MARKDOWN,
+    )
 
 
 async def cmd_paytest(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2510,6 +2540,15 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await safe_edit(
                 query,
                 build_logs_report(20),
+                reply_markup=admin_panel_keyboard("logs"),
+            )
+
+        elif data == "admin_clear_logs":
+            deleted = clear_events_logs()
+            await safe_answer(query, f"🧹 Логи очищены ({deleted})", show_alert=False)
+            await safe_edit(
+                query,
+                f"🧹 *Логи очищены* (удалено записей: {deleted}).\n\n" + build_logs_report(20),
                 reply_markup=admin_panel_keyboard("logs"),
             )
 
@@ -3708,6 +3747,7 @@ def main():
     app.add_handler(CommandHandler("broadcast", cmd_broadcast))
     app.add_handler(CommandHandler("stats", cmd_stats))
     app.add_handler(CommandHandler("logs", cmd_logs))
+    app.add_handler(CommandHandler("clearlogs", cmd_clearlogs))
     app.add_handler(CommandHandler("paytest", cmd_paytest))
     app.add_handler(CommandHandler("grant", cmd_grant))
     app.add_handler(CommandHandler("pay", cmd_plans))

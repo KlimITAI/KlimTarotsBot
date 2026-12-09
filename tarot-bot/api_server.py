@@ -136,12 +136,15 @@ def _user_pro_status(uid: int) -> tuple[bool, str | None, int]:
 
 # ─── ХЕНДЛЕРЫ ─────────────────────────────────────────────
 
+_LAST_OPEN_LOG: dict[int, float] = {}
+
+
 async def handle_health(request: web.Request) -> web.Response:
     return web.json_response({
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v51",
+        "version": "v58",
     })
 
 
@@ -197,6 +200,16 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
 
     daily_payload = None
     if uid:
+        now_ts = time.time()
+        if now_ts - _LAST_OPEN_LOG.get(uid, 0.0) >= 600:
+            _LAST_OPEN_LOG[uid] = now_ts
+            database.log_user_event(
+                uid,
+                user.get("username", ""),
+                user.get("first_name", ""),
+                "Mini App",
+                "Вход в приложение",
+            )
         daily_row = database.get_daily_card(uid, period["periodKey"])
         if daily_row:
             card = tarot_engine.CARD_BY_ID.get(daily_row["card_id"])

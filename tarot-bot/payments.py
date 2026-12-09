@@ -488,7 +488,7 @@ async def create_invoice_link_api(
         currency = "RUB"
         label = pricing["title"]
 
-    api_url = f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/createInvoiceLink"
+    api_url = f"https://api.telegram.org/bot{config.BOT_TOKEN}/createInvoiceLink"
     req_body = {
         "title": title[:32],
         "description": description[:255],

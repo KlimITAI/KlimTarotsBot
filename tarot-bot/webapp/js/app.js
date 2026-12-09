@@ -5070,24 +5070,20 @@ async function startInAppPayment() {
   haptic('medium');
   setCheckoutLoading(true);
 
-  const fallbackToChat = () => {
-    setCheckoutLoading(false);
-    const prefix = method === 'stars' ? 'pay_stars_' : 'pay_';
-    const checkoutUrl = `https://t.me/MysticalTarotKlimBot?start=${prefix}${planKey}`;
-    if (tg?.openTelegramLink) {
-      tg.openTelegramLink(checkoutUrl);
-      try { tg.close(); } catch (_) {}
-    } else {
-      window.location.href = checkoutUrl;
-    }
-  };
+  const requestInvoice = () => api.apiCreateInvoice({
+    plan: planKey,
+    method,
+    promoCode: paymentUIState.promoCode,
+  });
 
   try {
-    const res = await api.apiCreateInvoice({
-      plan: planKey,
-      method,
-      promoCode: paymentUIState.promoCode,
-    });
+    let res;
+    try {
+      res = await requestInvoice();
+    } catch (_) {
+      // Одна автоматическая повторная попытка на случай пробуждения сервера
+      res = await requestInvoice();
+    }
 
     if (res?.invoiceUrl && typeof tg?.openInvoice === 'function') {
       setCheckoutLoading(false);
@@ -5096,22 +5092,20 @@ async function startInAppPayment() {
           showCheckoutSuccess(plan);
         } else if (status === 'failed') {
           haptic('error');
-          showToast('Не удалось провести оплату. Попробуйте снова.');
+          showToast('Оплата не прошла. Попробуйте снова.');
         }
       });
       return;
     }
 
-    if (res?.invoiceUrl && tg?.openTelegramLink) {
-      setCheckoutLoading(false);
-      tg.openTelegramLink(res.invoiceUrl);
-      return;
-    }
-
-    fallbackToChat();
+    setCheckoutLoading(false);
+    haptic('error');
+    showToast('Откройте приложение внутри Telegram для оплаты.');
   } catch (err) {
-    console.warn('In-app invoice fallback:', err?.message || err);
-    fallbackToChat();
+    console.warn('In-app invoice error:', err?.message || err);
+    setCheckoutLoading(false);
+    haptic('error');
+    showToast('Не удалось открыть счёт. Попробуйте через пару секунд.');
   }
 }
 
