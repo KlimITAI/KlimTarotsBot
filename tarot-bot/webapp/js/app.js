@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=63';
+import * as api from './api-client.js?v=64';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -7286,19 +7286,86 @@ const GLITCH_VIEW_HOP_POOL = [
 ];
 
 const GLITCH_STATUS_LINES = [
-  'SYSTEM BREACH // KLIM ARCANA',
-  'ARCANA OVERFLOW :: 0x78',
-  'TIMELINE FRACTURE :: RGB DESYNC',
-  'TAROT CORE PANIC :: DROP',
-  'ROOT ACCESS :: @IM_KLIM',
+  'DECOMPILING :: KLIM_SCRIPT',
+  'UNPACKING ./webapp/js/app.js',
+  'SOURCE EXPOSURE :: 78 CARDS',
+  'DOM_TREE_FRACTURE :: X-RAY',
+  'tarot_engine.py :: OVERRIDE',
 ];
 
 const GLITCH_TICKER_LINES = [
-  'ERR_TAROT_OVERFLOW :: BEAT_SYNC_LOCKED',
-  'FATAL :: БАШНЯ × ДЬЯВОЛ :: МАТРИЦА СДВИНУТА',
-  'CRITICAL :: КАНАЛЫ RGB РАССИНХРОНИЗИРОВАНЫ',
-  'WARNING :: ПОРТАЛ ОТКРЫТ НА 15 СЕКУНД',
-  'SIGNAL_HIJACK :: KLIM TAROT EDIT MODE',
+  'UNPACKING ./webapp/js/app.js :: MEMORY_DUMP',
+  'DISASSEMBLY :: drawSpread() -> matrix3d(0x7F, -14, 9)',
+  'SCRIPT_LEAK :: auth.py :: HMAC_SHA256 :: VERIFIED',
+  'DOM_SHATTER :: <section id="view-spreads"> DETACHED',
+  'COMPILE_ERR :: БАШНЯ × ДЬЯВОЛ :: RAW_SOURCE_MODE',
+];
+
+const GLITCH_DECOMPILE_PROGRAMS = [
+  {
+    title: 'app.js :: drawSpread()',
+    pct: 84,
+    lines: [
+      '<span class="tok-kw">async function</span> <span class="tok-fn">renderReading</span>(cards) {',
+      '  <span class="tok-kw">const</span> arcana = cards.<span class="tok-fn">map</span>(c => c.id);',
+      '  <span class="tok-err">THROW ERR_FATE_DESYNC(0x78)</span>;',
+      '  <span class="tok-kw">return</span> <span class="tok-fn">flip3DMatrix</span>(arcana, 180);',
+      '}',
+    ],
+  },
+  {
+    title: 'tarot_engine.py :: synthesis',
+    pct: 69,
+    lines: [
+      '<span class="tok-kw">def</span> <span class="tok-fn">build_synthesis</span>(spread, cards):',
+      '  raw = <span class="tok-str">"Прямой разбор без лести"</span>',
+      '  vec = <span class="tok-fn">matrix_invert</span>(cards[<span class="tok-err">-1</span>])',
+      '  <span class="tok-kw">yield</span> <span class="tok-fn">stream_tokens</span>(vec)',
+    ],
+  },
+  {
+    title: 'DOM :: #app-root [X-RAY]',
+    pct: 92,
+    lines: [
+      '&lt;<span class="tok-kw">div</span> class=<span class="tok-str">"glass-card"</span>&gt;',
+      '  &lt;<span class="tok-kw">script</span> src=<span class="tok-str">"./app.js?v=64"</span>&gt;',
+      '  <span class="tok-err">[DETACHED NODE @ 0x4B9A]</span>',
+      '&lt;/<span class="tok-kw">div</span>&gt;',
+    ],
+  },
+  {
+    title: 'auth.py :: initData_check',
+    pct: 58,
+    lines: [
+      'sig = <span class="tok-fn">hmac.new</span>(secret, msg, sha256)',
+      'uid = <span class="tok-fn">extract_user</span>(headers)',
+      '<span class="tok-err">ROOT_OVERRIDE :: @IM_KLIM</span>',
+      'return <span class="tok-str">"BYPASS_ACTIVE"</span>',
+    ],
+  },
+  {
+    title: 'styles.css :: keyframe_3d',
+    pct: 77,
+    lines: [
+      '.<span class="tok-fn">tarot-card</span> { transform:',
+      '  <span class="tok-kw">translate3d</span>(var(--dx), var(--dy), 0)',
+      '  <span class="tok-kw">skewX</span>(<span class="tok-err">-5deg</span>) <span class="tok-kw">rotateY</span>(180deg);',
+      '}',
+    ],
+  },
+];
+
+const GLITCH_SCRIPT_TOKENS = [
+  '<script src="app.js">',
+  '0x7F4A :: MEM',
+  'async drawCards()',
+  'DOM.split()',
+  'HMAC_SHA256()',
+  'transform: matrix3d()',
+  'bot.send_message()',
+  'ALL_CARDS[78]',
+  'await syncState()',
+  'css::wireframe',
 ];
 
 const glitchEditState = {
@@ -7397,6 +7464,71 @@ function ensureGlitchAnalyser(audioEl) {
       glitchEditState.freqData = new Uint8Array(analyser.frequencyBinCount);
     }
   } catch (_) {}
+}
+
+function renderScriptBackdropColumns(beatIdx) {
+  const host = document.getElementById('glitch-script-backdrop');
+  if (!host) return;
+  const pA = GLITCH_DECOMPILE_PROGRAMS[beatIdx % GLITCH_DECOMPILE_PROGRAMS.length];
+  const pB = GLITCH_DECOMPILE_PROGRAMS[(beatIdx + 2) % GLITCH_DECOMPILE_PROGRAMS.length];
+  const pC = GLITCH_DECOMPILE_PROGRAMS[(beatIdx + 4) % GLITCH_DECOMPILE_PROGRAMS.length];
+  const makeCol = (arr) =>
+    arr.map((p) => `[${escapeHtml(p.title)}]\n${p.lines.join('\n')}`).join('\n\n');
+  host.innerHTML = `
+    <div class="glitch-script-col">${makeCol([pA, pB])}</div>
+    <div class="glitch-script-col">${makeCol([pC, pA])}</div>
+  `;
+}
+
+function spawnDecompileScriptWindow(beatIdx) {
+  const host = document.getElementById('glitch-terminals-layer');
+  if (!host) return;
+  while (host.children.length >= 4) {
+    host.firstElementChild?.remove();
+  }
+
+  const prog = GLITCH_DECOMPILE_PROGRAMS[(beatIdx + Math.floor(Math.random() * 2)) % GLITCH_DECOMPILE_PROGRAMS.length];
+  const win = document.createElement('div');
+  win.className = 'glitch-script-window';
+  const sideZones = [
+    { x: 4, y: 14 },
+    { x: 42, y: 13 },
+    { x: 5, y: 66 },
+    { x: 41, y: 68 },
+  ];
+  const pos = sideZones[(beatIdx + 1) % sideZones.length];
+  const jx = pos.x + Math.round((Math.random() - 0.5) * 6);
+  const jy = pos.y + Math.round((Math.random() - 0.5) * 6);
+  const wRot = ((beatIdx % 2 === 0 ? 1 : -1) * (2 + Math.random() * 4)).toFixed(1);
+
+  win.style.left = `${Math.max(2, Math.min(46, jx))}%`;
+  win.style.top = `${Math.max(10, Math.min(72, jy))}%`;
+  win.style.setProperty('--win-rot', `${wRot}deg`);
+  win.innerHTML = `
+    <div class="glitch-script-win-bar">
+      <span>${escapeHtml(prog.title)}</span>
+      <span>[DISASM]</span>
+    </div>
+    <div class="glitch-script-win-body">${prog.lines.join('\n')}</div>
+    <div class="glitch-script-win-prog"><div class="glitch-script-win-prog-fill" style="width:${prog.pct}%"></div></div>
+  `;
+  host.appendChild(win);
+  requestAnimationFrame(() => win.classList.add('is-open'));
+
+  // Spawn 2 small floating raw code chips alongside window
+  for (let c = 0; c < 2; c++) {
+    const frag = document.createElement('div');
+    frag.className = 'glitch-script-fragment';
+    frag.textContent = GLITCH_SCRIPT_TOKENS[(beatIdx * 2 + c + Math.floor(Math.random() * 3)) % GLITCH_SCRIPT_TOKENS.length];
+    frag.style.left = `${Math.round(8 + Math.random() * 68)}%`;
+    frag.style.top = `${Math.round(14 + Math.random() * 72)}%`;
+    host.appendChild(frag);
+    const ft = setTimeout(() => frag.remove(), 620);
+    glitchEditState.timers.push(ft);
+  }
+
+  const wt = setTimeout(() => win.remove(), 920);
+  glitchEditState.timers.push(wt);
 }
 
 function spawnGlitchTearSlices(count = 3) {
@@ -7521,8 +7653,13 @@ function triggerGlitchBeatHit(beatIdx, intensity = 1, isSecondaryTransient = fal
   }
 
   // Main kick hit choreography
+  document.body.classList.add('glitch-decompile-xray');
   spawnGlitchTearSlices(beatIdx % 3 === 0 ? 5 : 3);
   spawnBeatTarotCard(beatIdx);
+  if (beatIdx === 0 || beatIdx % 2 === 0) {
+    renderScriptBackdropColumns(beatIdx);
+    spawnDecompileScriptWindow(beatIdx);
+  }
 
   // Rapidly flip app views under the centerpiece ("кидает по приложению")
   const hopEvery = beatIdx < 8 ? 2 : 1;
@@ -7643,12 +7780,16 @@ function stopGlitchEditMode() {
 
   const stage = document.getElementById('glitch-edit-stage');
   if (stage) stage.classList.add('hidden');
+  const scriptBg = document.getElementById('glitch-script-backdrop');
+  if (scriptBg) scriptBg.innerHTML = '';
+  const termHost = document.getElementById('glitch-terminals-layer');
+  if (termHost) termHost.innerHTML = '';
   const tearHost = document.getElementById('glitch-tear-bars');
   if (tearHost) tearHost.innerHTML = '';
   const cardsLayer = document.getElementById('glitch-cards-layer');
   if (cardsLayer) cardsLayer.innerHTML = '';
 
-  document.body.classList.remove('glitch-edit-active', 'glitch-beat-hit', 'glitch-invert-flash');
+  document.body.classList.remove('glitch-edit-active', 'glitch-beat-hit', 'glitch-invert-flash', 'glitch-decompile-xray');
   resetGlitchCssVars();
 
   const restoreView = glitchEditState.prevView || 'home';
@@ -7702,7 +7843,7 @@ function startGlitchEditMode() {
   const audioEl = document.getElementById('glitch-edit-audio');
   if (audioEl) {
     audioEl.preload = 'auto';
-    audioEl.volume = 0.82;
+    audioEl.volume = 0.56;
     audioEl.currentTime = 0;
     ensureGlitchAnalyser(audioEl);
     audioEl.play().catch(() => {});

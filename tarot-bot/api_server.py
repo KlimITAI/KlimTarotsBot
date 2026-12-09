@@ -147,7 +147,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v63",
+        "version": "v64",
     })
 
 

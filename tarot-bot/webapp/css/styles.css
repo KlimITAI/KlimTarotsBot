@@ -8778,3 +8778,143 @@ body.glitch-edit-active.glitch-invert-flash .glitch-intro-logo-main {
   text-transform: uppercase;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.72);
 }
+
+/* 💻 App Disassembly / Script Decompiler Layer (v64) */
+body.glitch-edit-active.glitch-decompile-xray .glass-card,
+body.glitch-edit-active.glitch-decompile-xray .featured-card,
+body.glitch-edit-active.glitch-decompile-xray .spread-row,
+body.glitch-edit-active.glitch-decompile-xray button,
+body.glitch-edit-active.glitch-decompile-xray .quick-action-btn,
+body.glitch-edit-active.glitch-decompile-xray .hero-chip {
+  outline: 1px dashed rgba(0, 245, 255, 0.62) !important;
+  outline-offset: 2px;
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(0, 245, 255, 0.05) 0px,
+    rgba(0, 245, 255, 0.05) 1px,
+    transparent 1px,
+    transparent 8px
+  ) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+body.glitch-edit-active.glitch-decompile-xray.glitch-beat-hit .glass-card,
+body.glitch-edit-active.glitch-decompile-xray.glitch-beat-hit .spread-row {
+  border-color: rgba(16, 255, 168, 0.78) !important;
+  transform: translate3d(calc(var(--glitch-dx) * 0.75), calc(var(--glitch-dy) * -0.75), 0)
+    skewX(calc(var(--glitch-skew) * 1.4))
+    rotate(calc(var(--glitch-rot) * -1.4)) !important;
+}
+
+.glitch-script-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 9990;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.42;
+  color: rgba(103, 232, 249, 0.56);
+  opacity: 0.72;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding: 58px 10px 44px;
+  text-shadow: 0 0 8px rgba(0, 245, 255, 0.35);
+}
+
+.glitch-script-col {
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  opacity: 0.78;
+  transition: transform 0.09s ease-out, opacity 0.09s ease;
+}
+
+body.glitch-edit-active.glitch-beat-hit .glitch-script-col {
+  opacity: 0.96;
+  transform: translateY(calc(var(--glitch-dy) * -0.6));
+}
+
+.glitch-script-col .tok-kw { color: #ff4d9d; font-weight: 700; }
+.glitch-script-col .tok-fn { color: #34d399; }
+.glitch-script-col .tok-str { color: #fde68a; }
+.glitch-script-col .tok-err { color: #ff3355; font-weight: 800; background: rgba(255, 0, 70, 0.16); }
+
+.glitch-terminals-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9991;
+  overflow: hidden;
+}
+
+.glitch-script-window {
+  position: absolute;
+  width: min(56vw, 224px);
+  border-radius: 9px;
+  background: rgba(5, 9, 18, 0.9);
+  border: 1px solid rgba(0, 245, 255, 0.7);
+  box-shadow:
+    -3px 0 0 rgba(0, 245, 255, 0.45),
+    3px 0 0 rgba(255, 0, 115, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  transform: scale(0.86) rotate(var(--win-rot, 0deg));
+  opacity: 0;
+  transition: transform 0.16s cubic-bezier(0.18, 0.89, 0.32, 1.38), opacity 0.12s ease;
+}
+
+.glitch-script-window.is-open {
+  opacity: 0.95;
+  transform: scale(1) rotate(var(--win-rot, 0deg));
+}
+
+.glitch-script-win-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: linear-gradient(90deg, rgba(0, 245, 255, 0.22), rgba(255, 0, 115, 0.22));
+  border-bottom: 1px solid rgba(0, 245, 255, 0.42);
+  font-size: 9px;
+  font-weight: 800;
+  color: #e0f2fe;
+  letter-spacing: 0.04em;
+}
+
+.glitch-script-win-body {
+  padding: 6px 8px;
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: #a7f3d0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.glitch-script-win-prog {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.glitch-script-win-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00f5ff, #34d399, #ff006e);
+}
+
+.glitch-script-fragment {
+  position: absolute;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(6, 12, 24, 0.88);
+  border: 1px solid rgba(52, 211, 153, 0.72);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #6ee7b7;
+  box-shadow: -2px 0 0 rgba(0, 245, 255, 0.5), 2px 0 0 rgba(255, 0, 110, 0.5);
+  white-space: nowrap;
+  pointer-events: none;
+}
