@@ -9,10 +9,15 @@
 """
 
 import json
+import logging
 import random
 from datetime import datetime, timedelta, timezone
 
+import aiohttp
+
 import config
+
+logger = logging.getLogger("klim_tarot.engine")
 
 _CATALOG_PATH = config.BASE_DIR / "tarot_catalog.json"
 _CATALOG = json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))
@@ -357,91 +362,359 @@ def answer_reading_followup(
     positions: list[str] | None = None,
     original_question: str = "",
     followup_question: str = "",
+    spread_name: str = "",
+    primary_synthesis: dict | str | None = None,
 ) -> str:
     """
     Контекстный аналитический ответ PRO-чата по уже вытянутому раскладу (без воды и сглаживания углов).
-    Учитывает арканы, их перевёрнутость, доминирующие стихии и фокус нового вопроса.
+    Учитывает название расклада, точные позиции арканов, их перевёрнутость, первичный синтез и фокус нового вопроса.
     """
-    parsed: list[tuple[dict, bool]] = []
-    for item in cards or []:
+    parsed: list[tuple[dict, bool, str]] = []
+    pos_list = list(positions or [])
+    for idx, item in enumerate(cards or []):
         if not isinstance(item, dict):
             continue
         c_raw = item.get("card") if isinstance(item.get("card"), dict) else item
         cid = str(c_raw.get("id") or "")
         card_obj = CARD_BY_ID.get(cid) or c_raw
         if card_obj and card_obj.get("name"):
-            parsed.append((card_obj, bool(item.get("reversed"))))
+            pos_label = str(item.get("position") or (pos_list[idx] if idx < len(pos_list) else f"Позиция {idx + 1}")).split("(")[0].strip()
+            parsed.append((card_obj, bool(item.get("reversed")), pos_label))
 
     if not parsed:
         return "В раскладе недостаточно карт для уточнения. Сделайте новый расклад."
 
     q = (followup_question or "").strip()
     q_low = q.lower()
-    first_c, first_r = parsed[0]
-    last_c, last_r = parsed[-1]
-    crises = [(c, r) for c, r in parsed if c.get("id") in _CRISIS_IDS]
-    illusions = [(c, r) for c, r in parsed if c.get("id") in _ILLUSION_IDS]
-    rev_cards = [(c, r) for c, r in parsed if r]
+    first_c, first_r, first_p = parsed[0]
+    last_c, last_r, last_p = parsed[-1]
+    crises = [(c, r, p) for c, r, p in parsed if c.get("id") in _CRISIS_IDS]
+    illusions = [(c, r, p) for c, r, p in parsed if c.get("id") in _ILLUSION_IDS]
+    rev_cards = [(c, r, p) for c, r, p in parsed if r]
 
-    # Определяем фокус уточняющего вопроса и наиболее релевантную карту связки
-    anchor_c, anchor_r = last_c, last_r
+    anchor_c, anchor_r, anchor_p = last_c, last_r, last_p
     focus_label = "общей динамики расклада"
     if any(w in q_low for w in ("когда", "срок", "долго", "скоро", "время")):
         focus_label = "темпа и сроков развития"
-        anchor_c, anchor_r = (first_c, first_r) if any(c.get("suit") == "wands" for c, _ in parsed) else (last_c, last_r)
+        anchor_c, anchor_r, anchor_p = (first_c, first_r, first_p) if any(c.get("suit") == "wands" for c, _, _ in parsed) else (last_c, last_r, last_p)
         if anchor_r or anchor_c.get("id") in _STAGNATION_IDS:
-            time_note = f"По «{anchor_c['name']}» процесс заторможен: быстрых сроков не ждите, пока не снят блок «{_card_kw(anchor_c, anchor_r)}»."
+            time_note = f"В позиции «{anchor_p}» «{anchor_c['name']}» указывает на задержку: быстрых сроков не ждите, пока не снят блок «{_card_kw(anchor_c, anchor_r)}»."
         elif anchor_c.get("suit") in ("wands", "swords"):
-            time_note = f"Карта «{anchor_c['name']}» задаёт резкий темп: ключевой сдвиг проявится в ближайшие дни или недели при вашей инициативе."
+            time_note = f"Карта «{anchor_c['name']}» ({anchor_p}) задаёт резкий темп: сдвиг проявится в ближайшие дни при вашей инициативе."
         else:
-            time_note = f"По «{anchor_c['name']}» динамика накопительная: результат сложится через 1–3 цикла конкретных шагов."
+            time_note = f"По «{anchor_c['name']}» в «{anchor_p}» динамика накопительная: результат сложится через 1–3 цикла конкретных шагов."
     elif any(w in q_low for w in ("деньг", "работ", "бизн", "доход", "проект", "куп", "прод", "карьер")):
         focus_label = "финансов и практического результата"
-        pents = [(c, r) for c, r in parsed if c.get("suit") == "pentacles" or c.get("id") in ("emperor", "magician", "wheel")]
+        pents = [(c, r, p) for c, r, p in parsed if c.get("suit") == "pentacles" or c.get("id") in ("emperor", "magician", "wheel")]
         if pents:
-            anchor_c, anchor_r = pents[-1]
+            anchor_c, anchor_r, anchor_p = pents[-1]
         time_note = (
-            f"В деньгах опора/риск сходится на «{anchor_c['name']}» ({_card_kw(anchor_c, anchor_r)}): "
+            f"В финансах опора/риск сходится в позиции «{anchor_p}» на «{anchor_c['name']}» ({_card_kw(anchor_c, anchor_r)}): "
             + ("остерегайтесь непросчитанных обязательств и просадок." if anchor_r or anchor_c.get("id") in _CRISIS_IDS else "окупается только точный расчёт и фиксация условий на бумаге.")
         )
     elif any(w in q_low for w in ("любо", "он ", "она ", "партн", "чувств", "отнош", "напиш", "вернет", "измен", "скрывает")):
         focus_label = "мотивов и динамики отношений"
-        cups = [(c, r) for c, r in parsed if c.get("suit") == "cups" or c.get("id") in ("lovers", "devil", "moon", "empress")]
+        cups = [(c, r, p) for c, r, p in parsed if c.get("suit") == "cups" or c.get("id") in ("lovers", "devil", "moon", "empress")]
         if cups:
-            anchor_c, anchor_r = cups[-1]
+            anchor_c, anchor_r, anchor_p = cups[-1]
         time_note = (
-            f"По теме партнёрства решающей становится «{anchor_c['name']}»{' (перевёрнутая)' if anchor_r else ''} — «{_card_kw(anchor_c, anchor_r)}». "
-            + ("Здесь есть недосказанность или защитная реакция — слова стоит проверять поступками." if anchor_r or anchor_c.get("id") in _ILLUSION_IDS | _CRISIS_IDS else "Позиция прямая, но держится на взаимных границах, а не на догадках.")
+            f"В позиции «{anchor_p}» решающей становится «{anchor_c['name']}»{' (перевёрнутая)' if anchor_r else ''} — «{_card_kw(anchor_c, anchor_r)}». "
+            + ("Здесь есть недосказанность или защитная реакция — слова проверяйте поступками." if anchor_r or anchor_c.get("id") in _ILLUSION_IDS | _CRISIS_IDS else "Позиция прямая, но держится на взаимных границах, а не на догадках.")
         )
     elif any(w in q_low for w in ("почему", "причин", "виноват", "ошибк", "меша", "блокир")):
         focus_label = "корня проблемы"
         if crises:
-            anchor_c, anchor_r = crises[0]
+            anchor_c, anchor_r, anchor_p = crises[0]
         elif rev_cards:
-            anchor_c, anchor_r = rev_cards[0]
-        time_note = f"Корень сбоя чётко показан в «{anchor_c['name']}»: тема «{_card_kw(anchor_c, anchor_r)}» создаёт основной перекос в этой связке."
+            anchor_c, anchor_r, anchor_p = rev_cards[0]
+        time_note = f"Корень сбоя чётко виден в позиции «{anchor_p}» через «{anchor_c['name']}»: тема «{_card_kw(anchor_c, anchor_r)}» даёт главный перекос."
     else:
-        time_note = f"Старший вектор вопроса упирается в финальную «{last_c['name']}» ({_card_kw(last_c, last_r)}), опирающуюся на «{first_c['name']}»."
+        time_note = f"В раскладе «{spread_name or 'Таро'}» узел сходится в «{last_p}» — «{last_c['name']}» ({_card_kw(last_c, last_r)}), опираясь на «{first_c['name']}» ({first_p})."
 
     risk_line = (
-        f"Главная ловушка сейчас — «{crises[0][0]['name']}» ({_card_kw(*crises[0])}): игнорировать её нельзя."
+        f"Главная ловушка в «{crises[0][2]}» — «{crises[0][0]['name']}» ({_card_kw(crises[0][0], crises[0][1])}): игнорировать её нельзя."
         if crises
         else (
-            f"Иллюзия по «{illusions[0][0]['name']}» мешает видеть картину целиком."
+            f"Иллюзия по «{illusions[0][0]['name']}» ({illusions[0][2]}) мешает видеть картину целиком."
             if illusions
-            else f"Тень вопроса связана с перевёрнутой «{rev_cards[0][0]['name']}» ({_card_kw(*rev_cards[0])})."
+            else f"Тень вопроса связана с перевёрнутой «{rev_cards[0][0]['name']}» в «{rev_cards[0][2]}» ({_card_kw(rev_cards[0][0], rev_cards[0][1])})."
             if rev_cards
             else "Резких внутренних блоков нет — решает дисциплина исполнения."
         )
     )
 
+    synth_hint = ""
+    if isinstance(primary_synthesis, dict) and primary_synthesis.get("blindSpot"):
+        synth_hint = f"\n⚠️ Учтите риск из основного разбора: {primary_synthesis['blindSpot']}"
+    elif isinstance(primary_synthesis, str) and primary_synthesis.strip():
+        synth_hint = f"\n📌 Опора на первичный вывод: {primary_synthesis.strip()[:160]}"
+
     advice = anchor_c.get("advice") or last_c.get("advice") or ""
-    q_ctx = f" (в связке с исходным вопросом «{original_question.strip()[:60]}»)" if original_question and original_question.strip() else ""
+    q_ctx = f" по вопросу «{original_question.strip()[:60]}»" if original_question and original_question.strip() else ""
     return (
-        f"🔍 Разбор вопроса{q_ctx} в фокусе {focus_label}:\n"
-        f"{time_note} {risk_line}\n"
+        f"🔍 Уточнение в фокусе {focus_label}{q_ctx}:\n"
+        f"{time_note} {risk_line}{synth_hint}\n"
         f"🎯 Конкретный шаг: {advice}"
     )
+
+
+async def _call_llm_chat(system_prompt: str, user_prompt: str, max_tokens: int = 420) -> str | None:
+    """Опциональный вызов внешнего LLM (OpenAI / Gemini) с мягким таймаутом и безопасным фоллбэком."""
+    timeout = aiohttp.ClientTimeout(total=12)
+    if config.OPENAI_API_KEY:
+        url = f"{config.OPENAI_BASE_URL}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {config.OPENAI_API_KEY}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": config.OPENAI_MODEL,
+            "temperature": 0.4,
+            "max_tokens": max_tokens,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(url, headers=headers, json=payload) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        txt = ((data.get("choices") or [{}])[0].get("message") or {}).get("content")
+                        if txt and txt.strip():
+                            return txt.strip()
+        except Exception as exc:
+            logger.debug("OpenAI fallback triggered: %s", exc)
+
+    if config.GEMINI_API_KEY:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{config.GEMINI_MODEL}:generateContent?key={config.GEMINI_API_KEY}"
+        )
+        payload = {
+            "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
+            "generationConfig": {"temperature": 0.4, "maxOutputTokens": max_tokens},
+        }
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(url, json=payload) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
+                        txt = "".join(str(p.get("text") or "") for p in parts).strip()
+                        if txt:
+                            return txt
+        except Exception as exc:
+            logger.debug("Gemini fallback triggered: %s", exc)
+
+    return None
+
+
+async def answer_reading_followup_async(
+    cards: list[dict],
+    positions: list[str] | None = None,
+    original_question: str = "",
+    followup_question: str = "",
+    spread_name: str = "",
+    primary_synthesis: dict | str | None = None,
+) -> str:
+    """Асинхронный разбор уточняющего вопроса строго по контексту активного расклада (LLM или движок)."""
+    pos_list = list(positions or [])
+    card_lines: list[str] = []
+    for idx, item in enumerate(cards or []):
+        if not isinstance(item, dict):
+            continue
+        c_raw = item.get("card") if isinstance(item.get("card"), dict) else item
+        cid = str(c_raw.get("id") or "")
+        card_obj = CARD_BY_ID.get(cid) or c_raw
+        if not card_obj or not card_obj.get("name"):
+            continue
+        rev = bool(item.get("reversed"))
+        pos_lbl = str(item.get("position") or (pos_list[idx] if idx < len(pos_list) else f"Карта {idx + 1}"))
+        orient = "перевёрнутая" if rev else "прямая"
+        meaning = card_obj.get("reversed" if rev else "upright", "")
+        card_lines.append(f"{idx + 1}. {pos_lbl}: {card_obj['name']} ({orient}) — {meaning}")
+
+    if (config.OPENAI_API_KEY or config.GEMINI_API_KEY) and card_lines:
+        syn_block = ""
+        if isinstance(primary_synthesis, dict):
+            syn_block = (
+                f"Первичная трактовка:\n"
+                f"- Суть: {primary_synthesis.get('intro', '')}\n"
+                f"- Динамика: {primary_synthesis.get('arc', '')}\n"
+                f"- Слепая зона: {primary_synthesis.get('blindSpot', '')}\n"
+                f"- Совет: {primary_synthesis.get('keyAdvice', '')}"
+            )
+        elif isinstance(primary_synthesis, str) and primary_synthesis.strip():
+            syn_block = f"Первичная трактовка: {primary_synthesis.strip()[:500]}"
+
+        sys_p = (
+            "Ты — аналитический таролог без лести и пустых обещаний. Отвечай строго по картам, "
+            "их позициям, прямому/перевёрнутому положению и первичному синтезу активного расклада. "
+            "Формат: кратко, 3-5 предложений на русском, 1 конкретный практический шаг."
+        )
+        usr_p = (
+            f"Расклад: {spread_name or 'Расклад Таро'}\n"
+            f"Исходный вопрос пользователя: {original_question or 'Без уточнения'}\n"
+            f"Выпавшие карты:\n" + "\n".join(card_lines) + "\n\n"
+            f"{syn_block}\n\n"
+            f"Уточняющий вопрос пользователя: {followup_question}"
+        )
+        llm_txt = await _call_llm_chat(sys_p, usr_p, max_tokens=360)
+        if llm_txt:
+            return llm_txt
+
+    return answer_reading_followup(
+        cards=cards,
+        positions=pos_list,
+        original_question=original_question,
+        followup_question=followup_question,
+        spread_name=spread_name,
+        primary_synthesis=primary_synthesis,
+    )
+
+
+_NAV_RULES: list[tuple[tuple[str, ...], str, str]] = [
+    (
+        ("измен", "врет", "лжет", "скрывает", "тайна", "правда о нем", "правда о ней", "подозр"),
+        "what_he_hides",
+        "Чтобы отделить реальные факты от догадок, опирайтесь на конкретные действия человека, а не на тревожные сценарии.",
+    ),
+    (
+        ("бывш", "вернуть", "вернет", "напишет снова", "соскуч"),
+        "ex_return",
+        "Прошлые связи тянут ресурс, если смотреть в них через ностальгию. Проверьте трезво: изменилась ли сама причина разрыва.",
+    ),
+    (
+        ("расста", "развод", "уйти", "бросить", "остаться", "токсич"),
+        "breakup",
+        "Сначала стабилизируйте базовую опору и границы — болезненные решения нельзя принимать на пике эмоционального выгорания.",
+    ),
+    (
+        ("думает", "чувств", "сделает", "он ко мне", "она ко мне", "симпат", "влюб"),
+        "thoughts_feelings_actions",
+        "Разделите фантазии и реальность: посмотрите отдельно на мысли человека, эмоциональный отклик и готовность к действиям.",
+    ),
+    (
+        ("любов", "отношен", "партн", "свидан", "пара", "муж", "жена", "брак"),
+        "love_simple",
+        "Любая близость держится на честном проговаривании границ, а не на попытках угадать ожидания друг друга.",
+    ),
+    (
+        ("бизнес", "стартап", "иде", "клиент", "партнерств", "запуск"),
+        "business",
+        "Прежде чем вкладывать деньги или репутацию, проверьте спрос, цену ошибки и личный ресурс на дистанцию.",
+    ),
+    (
+        ("сменить работ", "увол", "оффер", "резюме", "другую работ", "повышен"),
+        "job_change",
+        "Уход «в никуда» на усталости часто просто переносит старые проблемы на новое место. Оцените условия и финансовую подушку.",
+    ),
+    (
+        ("деньг", "финанс", "долг", "кредит", "заработ", "доход", "бюджет", "нехват"),
+        "finance",
+        "Финансовая тревога лечится цифрами и контролем утечек. Начните с разбора, где именно сейчас блокируется доход.",
+    ),
+    (
+        ("работ", "карьер", "начальн", "коллег", "проект", "професс"),
+        "career",
+        "Посмотрите на карьерную ситуацию сверху: от чего зависит рост сейчас — от ваших навыков или от политики вокруг.",
+    ),
+    (
+        ("выбор", "решен", "или", "сомнева", "не знаю как", "перекрест", "тупик"),
+        "decision",
+        "Когда оба варианта вызывают тревогу, сравните не эмоции, а последствия каждого сценария на горизонте 3 месяцев.",
+    ),
+    (
+        ("стресс", "устал", "выгор", "нет сил", "апати", "тревог", "здоров", "паник", "сон"),
+        "health_energy",
+        "Сначала выдохните и снимите физическое напряжение: нельзя требовать от пустой батареи больших прорывов. Пора вернуть себе энергию.",
+    ),
+    (
+        ("кризис", "черная полоса", "все плохо", "сломал", "рушит", "тяжело", "провал"),
+        "black_white_stripe",
+        "Даже тяжёлая полоса имеет конкретную точку разворота. Не чините всё сразу — определите, что отжило и где появляется выход.",
+    ),
+    (
+        ("тень", "саботаж", "боюсь", "блок", "почему со мной", "повторяет"),
+        "shadow_work",
+        "Повторяющиеся сценарии почти всегда питаются привычкой, которую страшно отпустить. Посмотрите прямо в свой слепой угол.",
+    ),
+    (
+        ("недел", "ближайш", "завтра", "на днях"),
+        "week_ahead",
+        "Короткий горизонт помогает не распыляться: выделите главный фокус недели и одно предупреждение.",
+    ),
+    (
+        ("год", "будущ", "судьб"),
+        "year_ahead",
+        "Для долгого горизонта важно отделить случайную суету от стратегических тем ближайших 12 месяцев.",
+    ),
+]
+
+
+async def analyze_navigator_query_async(query: str) -> dict:
+    """
+    AI-навигатор в Профиле: анализирует произвольный запрос и подбирает совет + расклад из каталога.
+    """
+    q = (query or "").strip()[:500]
+    q_low = q.lower()
+
+    chosen_key = "three_cards"
+    fallback_advice = (
+        "Опишите ситуацию проще: что именно требует решения прямо сейчас — человек, деньги или ваше состояние? "
+        "Начните с чёткой фиксации точки А и ближайшего последствия."
+    )
+    reason = "Универсальный базовый срез помогает быстро увидеть причину, текущую точку и следующий шаг."
+
+    for keywords, sp_key, adv in _NAV_RULES:
+        if any(k in q_low for k in keywords) and sp_key in SPREADS:
+            chosen_key = sp_key
+            fallback_advice = adv
+            reason = f"Расклад «{SPREADS[chosen_key]['name']}» точнее всего бьёт в ваш запрос по позициям."
+            break
+
+    spread_obj = SPREADS.get(chosen_key) or SPREADS_LIST[1]
+
+    if (config.OPENAI_API_KEY or config.GEMINI_API_KEY) and q:
+        spreads_brief = "\n".join(f"- {s['key']}: {s['name']} ({s['desc']})" for s in SPREADS_LIST[:25])
+        sys_p = (
+            "Ты — AI-навигатор приложения Таро и психологии KLIM TAROT. "
+            "Отвечай тепло, но без пустой лести, 2-3 предложения поддержки и ясности, плюс порекомендуй 1 конкретный key расклада из списка. "
+            "Верни строго JSON: {\"advice\":\"...\",\"reason\":\"...\",\"spreadKey\":\"...\"}."
+        )
+        usr_p = f"Запрос пользователя: {q}\n\nДоступные расклады:\n{spreads_brief}"
+        raw = await _call_llm_chat(sys_p, usr_p, max_tokens=280)
+        if raw:
+            try:
+                clean = raw.strip()
+                if "{" in clean and "}" in clean:
+                    clean = clean[clean.find("{") : clean.rfind("}") + 1]
+                parsed = json.loads(clean)
+                cand_key = str(parsed.get("spreadKey") or "").strip()
+                if cand_key in SPREADS:
+                    chosen_key = cand_key
+                    spread_obj = SPREADS[chosen_key]
+                if parsed.get("advice"):
+                    fallback_advice = str(parsed["advice"]).strip()[:420]
+                if parsed.get("reason"):
+                    reason = str(parsed["reason"]).strip()[:200]
+            except Exception:
+                pass
+
+    return {
+        "advice": fallback_advice,
+        "reason": reason,
+        "recommendedSpread": {
+            "key": spread_obj["key"],
+            "name": spread_obj["name"],
+            "desc": spread_obj["desc"],
+            "positionsCount": len(spread_obj.get("positions") or []),
+            "category": spread_obj.get("category", "quick"),
+        },
+        "suggestedQuestion": q[:140] if q else spread_obj["desc"],
+    }
 
 
 def _build_blind_spot(drawn: list[tuple[dict, bool]], suit_counts: dict[str, int], rev_count: int) -> str:

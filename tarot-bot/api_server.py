@@ -146,7 +146,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v60",
+        "version": "v61",
     })
 
 
@@ -268,6 +268,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
                 "Mini App",
                 "Вход в приложение",
             )
+            database.log_funnel_step(uid, "app_opened", detail="bootstrap", dedupe_sec=300)
         daily_row = database.get_daily_card(uid, period["periodKey"])
         if daily_row:
             card = tarot_engine.CARD_BY_ID.get(daily_row["card_id"])
@@ -480,6 +481,7 @@ async def handle_spread_draw(request: web.Request) -> web.Response:
         database.log_user_event(
             uid, user["username"], user["first_name"], f"spread:{spread_key}", f"cards={len(reading['drawn'])}"
         )
+        database.log_funnel_step(uid, "cards_drawn", detail=str(spread_key))
         ref_activated = _fire_referral_activation(uid)
 
     # Free-пейволл на расклады от 3+ карт: 1 и 2 полностью, 3+ и синтез заблюрены
@@ -671,7 +673,7 @@ async def handle_history_patch(request: web.Request) -> web.Response:
 
 
 async def handle_reading_followup(request: web.Request) -> web.Response:
-    """PRO AI-чат по готовому раскладу (строго до 3 уточняющих вопросов на 1 расклад)."""
+    """PRO AI-чат по активному раскладу в квадратной модалке (до 3 уточнений с полным контекстом)."""
     user = await _authenticate(request, allow_guest=False)
     uid = user["id"]
     is_pro, _, _ = _user_pro_status(uid)
@@ -686,35 +688,59 @@ async def handle_reading_followup(request: web.Request) -> web.Response:
         reading_id = int(body.get("readingId") or 0)
     except (ValueError, TypeError):
         reading_id = 0
-    question = str(body.get("question") or "").strip()[:240]
-    if not reading_id or not question:
+    question = str(body.get("question") or "").strip()[:260]
+    if not question:
         return web.json_response(
-            {"status": "error", "message": "Укажите сохранённый расклад и текст уточняющего вопроса."},
+            {"status": "error", "message": "Введите текст уточняющего вопроса."},
             status=400,
         )
 
-    reading = database.get_reading_by_id(uid, reading_id)
-    if not reading:
+    reading = database.get_reading_by_id(uid, reading_id) if reading_id > 0 else None
+    client_cards = body.get("cards") if isinstance(body.get("cards"), list) else []
+    client_positions = body.get("positions") if isinstance(body.get("positions"), list) else []
+    spread_name = str(body.get("spreadName") or (reading or {}).get("spreadName") or "").strip()[:120]
+    orig_q = str(body.get("originalQuestion") or (reading or {}).get("question") or "").strip()[:240]
+    primary_synthesis = body.get("primarySynthesis")
+    if not primary_synthesis and reading:
+        primary_synthesis = reading.get("synthesis")
+
+    if not reading and not client_cards:
         return web.json_response({"status": "error", "message": "Расклад не найден."}, status=404)
-    if len(reading.get("followups") or []) >= config.PRO_FOLLOWUP_LIMIT:
+
+    existing_followups = (reading or {}).get("followups") or []
+    if len(existing_followups) >= config.PRO_FOLLOWUP_LIMIT:
         return web.json_response(
             {"status": "error", "code": "followup_limit", "message": "Лимит: максимум 3 уточняющих вопроса к одному раскладу."},
             status=429,
         )
 
-    answer = tarot_engine.answer_reading_followup(
-        cards=reading.get("cards") or [],
-        original_question=reading.get("question") or "",
+    cards_ctx = client_cards if client_cards else ((reading or {}).get("cards") or [])
+    if not client_positions and reading:
+        sp_meta = tarot_engine.SPREADS.get(str(reading.get("spreadKey") or ""))
+        if sp_meta:
+            client_positions = sp_meta.get("positions") or []
+
+    answer = await tarot_engine.answer_reading_followup_async(
+        cards=cards_ctx,
+        positions=client_positions,
+        original_question=orig_q,
         followup_question=question,
+        spread_name=spread_name,
+        primary_synthesis=primary_synthesis,
     )
-    ok, followups, err_code = database.append_reading_followup(
-        uid, reading_id, question, answer, max_followups=config.PRO_FOLLOWUP_LIMIT
-    )
-    if not ok:
-        status_code = 429 if err_code == "limit_reached" else 404
-        return web.json_response({"status": "error", "code": err_code, "message": "Лимит вопросов исчерпан."}, status=status_code)
+
+    if reading:
+        ok, followups, err_code = database.append_reading_followup(
+            uid, reading_id, question, answer, max_followups=config.PRO_FOLLOWUP_LIMIT
+        )
+        if not ok:
+            status_code = 429 if err_code == "limit_reached" else 404
+            return web.json_response({"status": "error", "code": err_code, "message": "Лимит вопросов исчерпан."}, status=status_code)
+    else:
+        followups = [{"question": question, "answer": answer}]
 
     database.log_user_event(uid, user["username"], user["first_name"], "reading_followup", f"rid={reading_id}")
+    database.log_funnel_step(uid, "followup_asked", detail=f"rid={reading_id or spread_name[:40]}")
     return web.json_response({
         "status": "ok",
         "answer": answer,
@@ -873,6 +899,7 @@ async def handle_payments_create_invoice(request: web.Request) -> web.Response:
                 "payment_invoice",
                 f"{plan_key}:{method}:{invoice['amount']}",
             )
+            database.log_funnel_step(uid, "payment_initiated", detail=f"{plan_key}:{method}")
         return web.json_response({"status": "ok", **invoice})
     except Exception as exc:
         logger.warning("Invoice creation error: %s", exc)
@@ -880,6 +907,73 @@ async def handle_payments_create_invoice(request: web.Request) -> web.Response:
             {"status": "error", "message": f"Не удалось создать счёт: {exc}"},
             status=502,
         )
+
+
+async def handle_ai_navigator(request: web.Request) -> web.Response:
+    """AI-навигатор в Профиле: совет по жизненной ситуации + рекомендация расклада с кнопкой запуска."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    body = await request.json() if request.can_read_body else {}
+    query = str(body.get("query") or "").strip()[:500]
+    if not query:
+        return web.json_response({"status": "error", "message": "Опишите вашу ситуацию или вопрос."}, status=400)
+
+    res = await tarot_engine.analyze_navigator_query_async(query)
+    sp_key = res.get("recommendedSpread", {}).get("key", "three_cards")
+    database.log_funnel_step(
+        uid,
+        "ai_navigator_used",
+        detail=sp_key,
+        username=user.get("username", ""),
+        first_name=user.get("first_name", ""),
+    )
+    if uid:
+        database.log_user_event(uid, user["username"], user["first_name"], "ai_navigator", sp_key)
+    return web.json_response({"status": "ok", **res})
+
+
+async def handle_funnel_log(request: web.Request) -> web.Response:
+    """Принимает события шагов воронки отвалов от Mini App."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    body = await request.json() if request.can_read_body else {}
+    events = body.get("events") if isinstance(body.get("events"), list) else [body]
+    session_id = str(body.get("sessionId") or "")[:64]
+
+    logged = 0
+    for ev in events[:20]:
+        if not isinstance(ev, dict):
+            continue
+        step = str(ev.get("step") or "").strip()
+        detail = str(ev.get("detail") or "").strip()
+        ev_sess = str(ev.get("sessionId") or session_id or "")[:64]
+        dedupe = 300 if step == "app_opened" else (30 if step in ("psychology_viewed", "paywall_opened") else 0)
+        if database.log_funnel_step(
+            user_id=uid,
+            step=step,
+            detail=detail,
+            session_id=ev_sess,
+            username=user.get("username", ""),
+            first_name=user.get("first_name", ""),
+            dedupe_sec=dedupe,
+        ):
+            logged += 1
+
+    return web.json_response({"status": "ok", "logged": logged})
+
+
+async def handle_admin_funnel(request: web.Request) -> web.Response:
+    """Детализированная сводка воронки и точек отвала (доступна только владельцу/админу)."""
+    user = await _authenticate(request, allow_guest=False)
+    uid = user["id"]
+    if not (user.get("is_owner") or uid in config.ADMIN_IDS):
+        return web.json_response({"status": "error", "message": "Admin access required"}, status=403)
+    try:
+        days = int(request.query.get("days", "30") or 30)
+    except ValueError:
+        days = 30
+    report = database.get_funnel_analytics(days=days)
+    return web.json_response({"status": "ok", **report})
 
 
 def create_api_app() -> web.Application:
@@ -894,6 +988,9 @@ def create_api_app() -> web.Application:
     app.router.add_post("/api/draw/spread", handle_spread_draw)
     app.router.add_post("/api/spreads/draw", handle_spread_draw)
     app.router.add_post("/api/reading/followup", handle_reading_followup)
+    app.router.add_post("/api/ai/navigator", handle_ai_navigator)
+    app.router.add_post("/api/analytics/funnel", handle_funnel_log)
+    app.router.add_get("/api/admin/funnel", handle_admin_funnel)
     app.router.add_post("/api/draw/oracle", handle_oracle_ask)
     app.router.add_post("/api/oracle/ask", handle_oracle_ask)
     app.router.add_post("/api/wheel/spin", handle_wheel_spin)

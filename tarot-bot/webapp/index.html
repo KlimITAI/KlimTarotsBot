@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=60" />
+  <link rel="stylesheet" href="./css/styles.css?v=61" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -730,6 +730,25 @@
             <button class="breath-toggle-btn" id="btn-breath-toggle">Начать</button>
           </div>
 
+          <!-- Интерактивный пре-чек состояния перед раскладом -->
+          <div class="psych-precheck-card" id="psych-precheck-widget">
+            <div class="psych-precheck-head">
+              <div>
+                <span class="psych-precheck-eyebrow">⚡ ПРЕ-ЧЕК СОСТОЯНИЯ</span>
+                <h3>Что вы чувствуете прямо сейчас?</h3>
+              </div>
+              <span class="psych-precheck-badge" id="psych-precheck-badge">Выберите 1+ тег</span>
+            </div>
+            <p class="psych-precheck-sub">Отметьте состояние — подберём точный фокус и подходящий расклад без лишнего шума</p>
+            <div class="psych-precheck-grid" id="psych-precheck-grid"></div>
+            <div class="psych-precheck-result hidden" id="psych-precheck-result">
+              <div class="psych-precheck-focus" id="psych-precheck-focus"></div>
+              <button type="button" class="btn-fusion-primary" id="btn-precheck-launch">
+                <span id="btn-precheck-launch-label">Перейти к раскладу</span>
+              </button>
+            </div>
+          </div>
+
           <div class="pill-tabs" id="psych-cat-tabs"></div>
           <div class="psych-guides-list" id="psych-guides-list"></div>
         </section>
@@ -1164,6 +1183,53 @@
             </div>
           </div>
 
+          <!-- 🤖 AI-помощник (Навигатор раскладов) внутри профиля -->
+          <div class="ai-nav-card" id="profile-ai-navigator">
+            <div class="ai-nav-head">
+              <div class="ai-nav-avatar-wrap">
+                <img src="./assets/ai-navigator-avatar.jpg?v=61" alt="AI-навигатор" class="ai-nav-avatar" />
+                <span class="ai-nav-online-dot" aria-hidden="true"></span>
+              </div>
+              <div class="ai-nav-head-meta">
+                <div class="ai-nav-title-row">
+                  <h3>AI-Навигатор раскладов</h3>
+                  <span class="ai-nav-tag">ОРАКУЛ-ГИД</span>
+                </div>
+                <p>Опишите ситуацию своими словами — дам краткий совет и подберу точный расклад из 35 шаблонов</p>
+              </div>
+            </div>
+
+            <div class="ai-nav-quick-chips" id="ai-nav-quick-chips">
+              <button type="button" class="ai-nav-chip" data-nav-q="Не понимаю, что происходит в отношениях и что человек скрывает">💔 Отношения</button>
+              <button type="button" class="ai-nav-chip" data-nav-q="Сильная усталость и тревога, куда утекает ресурс?">🪫 Усталость</button>
+              <button type="button" class="ai-nav-chip" data-nav-q="Думаю о смене работы и деньгах на 3 месяца">💼 Работа и деньги</button>
+              <button type="button" class="ai-nav-chip" data-nav-q="Застрял перед сложным выбором между двумя решениями">🧭 Выбор</button>
+            </div>
+
+            <div class="ai-nav-messages" id="ai-nav-messages">
+              <div class="ai-nav-msg is-ai">
+                <div class="ai-nav-msg-body">Напишите любой вопрос или ситуацию — помогу навести резкость и сразу запустить нужный расклад.</div>
+              </div>
+            </div>
+
+            <div class="ai-nav-form">
+              <input type="text" id="ai-nav-input" class="glass-input" placeholder="Опишите ситуацию или вопрос в свободной форме..." maxlength="300" />
+              <button type="button" class="btn-ai-nav-send" id="btn-ai-nav-send">Спросить ✦</button>
+            </div>
+          </div>
+
+          <!-- 📊 Воронка аналитики отвалов (видна только владельцу бота) -->
+          <div class="owner-funnel-card hidden" id="profile-owner-funnel">
+            <div class="owner-funnel-head">
+              <div>
+                <span class="pro-card-tag">👑 OWNER ANALYTICS</span>
+                <h4>Воронка конверсии и отвалов</h4>
+              </div>
+              <button type="button" class="btn-glass-secondary" id="btn-refresh-funnel" style="padding:6px 12px;font-size:12px;">Обновить</button>
+            </div>
+            <div id="owner-funnel-body" class="owner-funnel-body">Загрузка сводки...</div>
+          </div>
+
           <!-- Личный архив в профиле: Последние / Избранные / Точность -->
           <div class="profile-history-section" id="profile-history-section">
             <div class="section-head row-between">
@@ -1421,9 +1487,30 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
+  <!-- 💬 Квадратное модальное окно для уточняющих вопросов (In-Session UI) -->
+  <div id="followup-square-modal" class="followup-square-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="followup-modal-title">
+    <div class="followup-square-card">
+      <div class="followup-square-glow" aria-hidden="true"></div>
+      <div class="followup-square-head">
+        <div>
+          <span class="followup-sq-eyebrow" id="followup-modal-spread">✦ КОНТЕКСТНЫЙ РАЗБОР ПО КАРТАМ</span>
+          <h3 id="followup-modal-title">Уточняющий ответ</h3>
+        </div>
+        <button type="button" class="followup-sq-close" id="btn-close-followup-modal" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="followup-sq-cards" id="followup-modal-cards"></div>
+      <div class="followup-sq-q" id="followup-modal-question"></div>
+      <div class="followup-sq-a" id="followup-modal-answer"></div>
+      <div class="followup-square-foot">
+        <span class="followup-sq-rem" id="followup-modal-rem">Осталось: 2 / 3</span>
+        <button type="button" class="btn-fusion-primary" id="btn-followup-modal-ok" style="padding:9px 18px;font-size:13px;">Понятно · Назад к раскладу</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Audio preload for zero-latency burst sound -->
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=60"></script>
+  <script type="module" src="./js/app.js?v=61"></script>
 </body>
 </html>

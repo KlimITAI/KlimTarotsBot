@@ -1,5 +1,5 @@
 import { ALL_CARDS, MAJOR_IDS, SPREADS, CATEGORIES, POSITION_LEADS } from './tarot-data.js?v=59';
-import { PSYCH_CATEGORIES, PSYCH_GUIDES } from './psychology-data.js?v=8';
+import { PSYCH_CATEGORIES, PSYCH_GUIDES, PSYCH_PRECHECK_STATES } from './psychology-data.js?v=61';
 import {
   ZODIAC_SIGNS,
   ELEMENT_LABELS,
@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=60';
+import * as api from './api-client.js?v=61';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -1459,8 +1459,47 @@ const state = {
   autoPromo: null,
   practiceStats: null,
   tripwireTimerId: null,
+  precheckStates: [],
+  funnelSessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+  funnelViewedReadings: new Set(),
 };
 state.isProMode = hasProAccess() && (localStorage.getItem('klim_tarot_pro_mode') !== 'false');
+
+function trackFunnelStep(step, detail = '') {
+  try {
+    api.apiLogFunnel(step, detail, state.funnelSessionId || '').catch(() => {});
+  } catch (_) {}
+}
+
+let _readingEndObserver = null;
+function observeReadingScrollEnd(reading) {
+  const rid = String(reading?.id || reading?.spreadKey || 'current');
+  if (_readingEndObserver) {
+    _readingEndObserver.disconnect();
+    _readingEndObserver = null;
+  }
+  const target = document.querySelector('#view-result .result-actions');
+  if (!target || state.funnelViewedReadings.has(rid)) return;
+  if (typeof IntersectionObserver !== 'function') {
+    state.funnelViewedReadings.add(rid);
+    trackFunnelStep('reading_viewed', reading?.spreadKey || 'reading');
+    return;
+  }
+  _readingEndObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        if (!state.funnelViewedReadings.has(rid)) {
+          state.funnelViewedReadings.add(rid);
+          trackFunnelStep('reading_viewed', reading?.spreadKey || 'reading');
+        }
+        _readingEndObserver?.disconnect();
+        _readingEndObserver = null;
+        break;
+      }
+    }
+  }, { threshold: 0.25 });
+  _readingEndObserver.observe(target);
+}
 
 function applyDeckStyle(style = 'classic', notifyIfLocked = false) {
   let target = ['classic', 'dark', 'neon'].includes(style) ? style : 'classic';
@@ -1755,6 +1794,12 @@ function navigateTo(viewName, { push = true } = {}) {
   }
 
   if (viewName !== 'psychology') stopBreathing();
+  if (viewName === 'psychology') {
+    trackFunnelStep('psychology_viewed', 'view');
+  }
+  if (viewName === 'plans') {
+    trackFunnelStep('paywall_opened', 'plans_view');
+  }
   if (viewName === 'home') {
     refreshHomeBanner();
     if (typeof updateProfileUI === 'function') updateProfileUI();
@@ -1762,6 +1807,7 @@ function navigateTo(viewName, { push = true } = {}) {
   if (viewName === 'profile') {
     if (typeof updateProfileUI === 'function') updateProfileUI();
     if (typeof renderHistory === 'function') renderHistory();
+    if (typeof loadOwnerFunnelAnalytics === 'function' && isAppOwner()) loadOwnerFunnelAnalytics();
   }
   if (viewName === 'history') renderHistory();
   if (viewName === 'oracle') resetOracleStage();
@@ -1956,10 +2002,12 @@ function startDrawSession(spread, { friendName = null, customQuestion = '' } = {
   }
 
   if (!hasProAccess() && state.dailySpreads && state.dailySpreads.remaining <= 0) {
+    trackFunnelStep('paywall_opened', 'daily_limit');
     showDailyLimitPaywallModal(state.dailySpreads);
     return;
   }
 
+  trackFunnelStep('spread_selected', spread.key || 'custom');
   sound.playShuffle();
   haptic('medium');
 
@@ -2110,6 +2158,7 @@ function pickDeckCard(idx, btnEl) {
       : 'Открываем расклад...';
 
   if (s.picked.length === s.needed) {
+    trackFunnelStep('cards_drawn', s.spread?.key || 'spread');
     setTimeout(() => finalizeReading(), 420);
   }
 }
@@ -2144,6 +2193,7 @@ function autoDrawRemaining() {
     delay += 95;
   }
 
+  trackFunnelStep('cards_drawn', s.spread?.key || 'spread');
   setTimeout(() => finalizeReading(), delay + 360);
 }
 
@@ -2678,12 +2728,42 @@ function renderReadingResult(reading) {
     };
   }
 
-  // AI Follow-up Chat under reading (#reading-followup-box)
+  // AI Follow-up Chat under reading (#reading-followup-box) & Bottom Scroll Funnel Observer
   renderFollowupChat(reading);
+  observeReadingScrollEnd(reading);
 
   document.getElementById('btn-share-label').textContent = reading.friendName
     ? `Переслать тизер для ${reading.friendName}`
     : 'Поделиться раскладом';
+}
+
+function openFollowupSquareModal(reading, questionText, answerText, remainingCount) {
+  const modal = document.getElementById('followup-square-modal');
+  if (!modal) return;
+  const spEl = document.getElementById('followup-modal-spread');
+  const cardsEl = document.getElementById('followup-modal-cards');
+  const qEl = document.getElementById('followup-modal-question');
+  const aEl = document.getElementById('followup-modal-answer');
+  const remEl = document.getElementById('followup-modal-rem');
+
+  if (spEl) spEl.textContent = `✦ ${reading?.spreadName || 'РАСКЛАД ТАРО'}`;
+  if (cardsEl) {
+    const chips = (reading?.drawn || []).map((d, idx) => {
+      const c = d.card || {};
+      const pos = (reading?.positions?.[idx] || `Карта ${idx + 1}`).split('(')[0].trim();
+      return `<span class="followup-sq-chip">${idx + 1}. ${escapeHtml(pos)}: ${escapeHtml(c.name || '')}${d.reversed ? ' 🔄' : ''}</span>`;
+    });
+    cardsEl.innerHTML = chips.join('');
+  }
+  if (qEl) qEl.textContent = `❓ ${questionText || ''}`;
+  if (aEl) aEl.textContent = answerText || '';
+  if (remEl) remEl.textContent = `Осталось уточнений: ${Math.max(0, Number(remainingCount ?? 0))} / 3`;
+
+  modal.classList.remove('hidden');
+}
+
+function closeFollowupSquareModal() {
+  document.getElementById('followup-square-modal')?.classList.add('hidden');
 }
 
 function renderFollowupChat(reading) {
@@ -2714,32 +2794,67 @@ function renderFollowupChat(reading) {
 
   if (unlockBtn) {
     unlockBtn.onclick = () => {
-      sound.playTap();
       haptic('medium');
+      trackFunnelStep('paywall_opened', 'followup_lock');
       if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
       else navigateTo('plans');
     };
   }
 
   if (msgList) {
-    msgList.innerHTML = followups.map((it) => `
-      <div class="followup-msg-pair">
+    msgList.innerHTML = followups.map((it, idx) => `
+      <div class="followup-msg-pair" data-fq-idx="${idx}" title="Открыть в окне">
         <div class="followup-q">❓ ${escapeHtml(it.question || '')}</div>
         <div class="followup-a">🔮 ${escapeHtml(it.answer || '')}</div>
       </div>
     `).join('') + (proActive && remaining === 0 ? '<div class="followup-done-note">Лимит 3 уточняющих вопроса для этого расклада использован.</div>' : '');
+
+    msgList.querySelectorAll('[data-fq-idx]').forEach((el) => {
+      el.style.cursor = 'pointer';
+      el.addEventListener('click', () => {
+        const it = followups[Number(el.dataset.fqIdx)];
+        if (it) {
+          haptic('selection');
+          openFollowupSquareModal(reading, it.question, it.answer, remaining);
+        }
+      });
+    });
   }
 
   if (proActive && sendBtn && input) {
     const submitFollowup = async () => {
       const q = (input.value || '').trim();
       if (!q || sendBtn.disabled) return;
-      sound.playTap();
       haptic('selection');
       sendBtn.disabled = true;
       sendBtn.textContent = 'Думаю…';
+
+      const primarySyn = (reading.synthesis && typeof reading.synthesis === 'object' && reading.synthesis.intro)
+        ? reading.synthesis
+        : buildSynthesis(reading.spreadName, reading.positions, reading.drawn, reading.question || '');
+
+      const fullContextPayload = {
+        readingId: reading.id || 0,
+        spreadName: reading.spreadName || '',
+        positions: Array.isArray(reading.positions) ? reading.positions : [],
+        cards: (reading.drawn || []).map((d, idx) => ({
+          position: (reading.positions && reading.positions[idx]) ? reading.positions[idx] : `Позиция ${idx + 1}`,
+          reversed: Boolean(d.reversed),
+          card: {
+            id: d.card?.id || '',
+            name: d.card?.name || '',
+            upright: d.card?.upright || '',
+            reversed: d.card?.reversed || '',
+          },
+        })),
+        originalQuestion: reading.question || '',
+        primarySynthesis: primarySyn,
+        question: q,
+      };
+
       try {
-        const res = await api.apiAskReadingFollowup({ readingId: reading.id, question: q });
+        trackFunnelStep('followup_asked', reading.spreadKey || 'reading');
+        const res = await api.apiAskReadingFollowup(fullContextPayload);
         if (res && res.answer) {
           reading.followups = Array.isArray(res.followups)
             ? res.followups
@@ -2749,9 +2864,10 @@ function renderFollowupChat(reading) {
             ? state.serverHistory.find((r) => String(r.id) === String(reading.id))
             : null;
           if (sItem) sItem.followups = reading.followups;
-          sound.playCardPick(0);
           haptic('success');
+          const remLeft = typeof res.remaining === 'number' ? res.remaining : Math.max(0, limit - reading.followups.length);
           renderFollowupChat(reading);
+          openFollowupSquareModal(reading, q, res.answer, remLeft);
         }
       } catch (err) {
         haptic('error');
@@ -4025,12 +4141,19 @@ function bindEvents() {
 
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    ['payment-checkout-modal', 'share-card-modal', 'fortune-modal', 'gift-modal', 'card-modal'].forEach((id) => {
+    ['followup-square-modal', 'payment-checkout-modal', 'share-card-modal', 'fortune-modal', 'gift-modal', 'card-modal'].forEach((id) => {
       const el = document.getElementById(id);
       if (el && !el.classList.contains('hidden')) {
         el.classList.add('hidden');
       }
     });
+  });
+
+  const sqModal = document.getElementById('followup-square-modal');
+  document.getElementById('btn-close-followup-modal')?.addEventListener('click', closeFollowupSquareModal);
+  document.getElementById('btn-followup-modal-ok')?.addEventListener('click', closeFollowupSquareModal);
+  sqModal?.addEventListener('click', (e) => {
+    if (e.target === sqModal) closeFollowupSquareModal();
   });
 
   // Compatibility context + date auto-zodiac listeners
@@ -4345,6 +4468,57 @@ function toggleBreathing() {
   _breathTimer = setInterval(step, 1000);
 }
 
+function renderPsychPrecheck() {
+  const grid = document.getElementById('psych-precheck-grid');
+  const badge = document.getElementById('psych-precheck-badge');
+  const resBox = document.getElementById('psych-precheck-result');
+  const focusEl = document.getElementById('psych-precheck-focus');
+  const launchBtn = document.getElementById('btn-precheck-launch');
+  const launchLbl = document.getElementById('btn-precheck-launch-label');
+  if (!grid) return;
+
+  const selected = Array.isArray(state.precheckStates) ? state.precheckStates : [];
+  grid.innerHTML = '';
+  PSYCH_PRECHECK_STATES.forEach((st) => {
+    const active = selected.includes(st.key);
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `psych-state-chip${active ? ' active' : ''}`;
+    chip.dataset.precheckState = st.key;
+    chip.innerHTML = `<span class="state-check-box">${active ? '✓' : ''}</span><span>${st.icon} ${escapeHtml(st.label)}</span>`;
+    chip.addEventListener('click', () => {
+      haptic('selection');
+      const idx = state.precheckStates.indexOf(st.key);
+      if (idx >= 0) state.precheckStates.splice(idx, 1);
+      else state.precheckStates.push(st.key);
+      trackFunnelStep('psychology_viewed', `precheck:${st.key}`);
+      renderPsychPrecheck();
+    });
+    grid.appendChild(chip);
+  });
+
+  if (badge) {
+    badge.textContent = selected.length > 0 ? `Отмечено: ${selected.length}` : 'Выберите 1+ тег';
+  }
+  if (!resBox || !focusEl || !launchBtn) return;
+
+  if (selected.length === 0) {
+    resBox.classList.add('hidden');
+    return;
+  }
+  const primary = PSYCH_PRECHECK_STATES.find((x) => x.key === selected[selected.length - 1]) || PSYCH_PRECHECK_STATES[0];
+  resBox.classList.remove('hidden');
+  focusEl.textContent = primary.focus;
+  if (launchLbl) launchLbl.textContent = `Перейти: ${primary.spreadLabel}`;
+  launchBtn.onclick = () => {
+    haptic('medium');
+    const spreadObj = SPREADS.find((s) => s.key === primary.spreadKey) || SPREADS[1] || SPREADS[0];
+    if (spreadObj) {
+      startDrawSession(spreadObj, { customQuestion: primary.question });
+    }
+  };
+}
+
 function renderPsychTabs() {
   const container = document.getElementById('psych-cat-tabs');
   if (!container) return;
@@ -4354,7 +4528,7 @@ function renderPsychTabs() {
     btn.className = `pill-tab ${state.activePsychCat === cat.key ? 'active' : ''}`;
     btn.textContent = cat.name;
     btn.addEventListener('click', () => {
-      sound.playTap();
+      haptic('selection');
       state.activePsychCat = cat.key;
       renderPsychTabs();
       renderPsychGuides();
@@ -4384,8 +4558,8 @@ function renderPsychGuides() {
       <div class="psych-guide-sub">${escapeHtml(guide.subtitle)}</div>
     `;
     btn.addEventListener('click', () => {
-      sound.playTap();
       haptic('light');
+      trackFunnelStep('psychology_viewed', guide.id);
       openPsychGuideModal(guide);
     });
     container.appendChild(btn);
@@ -4979,6 +5153,7 @@ renderFeaturedSpreads();
 renderSpreadTabs();
 renderSpreadsList();
 renderFriendSpreads();
+renderPsychPrecheck();
 renderPsychTabs();
 renderPsychGuides();
 renderZodiacPickers();
@@ -6359,6 +6534,7 @@ function setCheckoutLoading(loading) {
 
 function openCheckoutSheet(planKey) {
   paymentUIState.plan = PAYMENT_PLANS[planKey] ? planKey : 'month';
+  trackFunnelStep('paywall_opened', `checkout:${paymentUIState.plan}`);
   const modal = document.getElementById('payment-checkout-modal');
   const stepPay = document.getElementById('checkout-step-pay');
   const stepSuccess = document.getElementById('checkout-step-success');
@@ -6430,6 +6606,7 @@ async function startInAppPayment() {
   const method = paymentUIState.method;
   const plan = PAYMENT_PLANS[planKey] || PAYMENT_PLANS.month;
 
+  trackFunnelStep('payment_initiated', `${planKey}:${method}`);
   sound.playTap();
   haptic('medium');
   setCheckoutLoading(true);
@@ -6609,11 +6786,130 @@ document.querySelectorAll('.featured-carousel, .home-featured-strip, .category-c
   }, { passive: false });
 });
 
+function initAiNavigator() {
+  const input = document.getElementById('ai-nav-input');
+  const sendBtn = document.getElementById('btn-ai-nav-send');
+  const chatBox = document.getElementById('ai-nav-messages');
+  if (!input || !sendBtn || !chatBox) return;
+
+  const submitQuery = async (overrideText = null) => {
+    const q = (overrideText !== null ? String(overrideText) : input.value || '').trim();
+    if (!q || sendBtn.disabled) return;
+    haptic('selection');
+    sendBtn.disabled = true;
+    sendBtn.textContent = '…';
+    if (overrideText === null) input.value = '';
+
+    const uMsg = document.createElement('div');
+    uMsg.className = 'ai-nav-msg is-user';
+    uMsg.textContent = q;
+    chatBox.appendChild(uMsg);
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    try {
+      trackFunnelStep('ai_navigator_used', q.slice(0, 80));
+      const res = await api.apiAskNavigator(q);
+      const rec = res?.recommendedSpread || { key: 'three_cards', name: '🔮 Три карты', positionsCount: 3 };
+      const advice = res?.advice || 'Начните с базового расклада, чтобы отделить факты от сомнений.';
+      const reason = res?.reason || '';
+
+      const aMsg = document.createElement('div');
+      aMsg.className = 'ai-nav-msg is-ai';
+      aMsg.innerHTML = `
+        <div class="ai-nav-msg-body">${escapeHtml(advice)}</div>
+        ${reason ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:5px;">✦ ${escapeHtml(reason)}</div>` : ''}
+        <button type="button" class="ai-nav-rec-btn" data-launch-spread="${escapeHtml(rec.key)}">
+          <span>🔮 ${escapeHtml(rec.name)} (${Number(rec.positionsCount || 3)} к.)</span>
+          <span>Запустить →</span>
+        </button>
+      `;
+      aMsg.querySelector('.ai-nav-rec-btn')?.addEventListener('click', () => {
+        haptic('medium');
+        const spreadObj = SPREADS.find((s) => s.key === rec.key) || SPREADS[1] || SPREADS[0];
+        if (spreadObj) {
+          startDrawSession(spreadObj, { customQuestion: res?.suggestedQuestion || q });
+        }
+      });
+      chatBox.appendChild(aMsg);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      haptic('success');
+    } catch (err) {
+      const eMsg = document.createElement('div');
+      eMsg.className = 'ai-nav-msg is-ai';
+      eMsg.textContent = err?.message || 'Не удалось связаться с навигатором. Выберите расклад во вкладке «Расклады».';
+      chatBox.appendChild(eMsg);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      haptic('error');
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Спросить ✦';
+    }
+  };
+
+  sendBtn.addEventListener('click', () => submitQuery(null));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitQuery(null);
+    }
+  });
+  document.querySelectorAll('#ai-nav-quick-chips [data-nav-q]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      haptic('selection');
+      submitQuery(chip.dataset.navQ || chip.textContent.trim());
+    });
+  });
+}
+
+async function loadOwnerFunnelAnalytics() {
+  const card = document.getElementById('profile-owner-funnel');
+  const body = document.getElementById('owner-funnel-body');
+  if (!card || !body || !isAppOwner()) return;
+  card.classList.remove('hidden');
+  try {
+    const res = await api.apiGetAdminFunnel(30);
+    if (!res || res.status !== 'ok') return;
+    const stagesHtml = (res.stages || []).map((st) => {
+      const stepPct = st.isCore && st.pctFromPrev !== null ? ` · шаг ${st.pctFromPrev}%` : '';
+      return `
+        <div class="owner-funnel-row">
+          <div class="owner-funnel-meta">
+            <span>${escapeHtml(st.label)}</span>
+            <strong>${st.users} (${st.pctFromEntry}%${stepPct})</strong>
+          </div>
+          <div class="owner-funnel-track">
+            <div class="owner-funnel-fill" style="width:${Math.min(100, st.pctFromEntry || 0)}%;"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    const exitsHtml = (res.exitPoints || []).length
+      ? res.exitPoints.slice(0, 4).map((e) => `• ${escapeHtml(e.label)}: ${e.users} (${e.sharePct}%)`).join('<br/>')
+      : 'Отвалы ещё не зафиксированы';
+    body.innerHTML = `
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">
+        Участников: <strong>${res.totalActors}</strong> · Оплатили: <strong>${res.completedActors}</strong> · Отвалились: <strong>${res.droppedActors}</strong>
+      </div>
+      ${stagesHtml}
+      <div class="owner-exit-list"><strong>🚪 Главные точки выхода:</strong><br/>${exitsHtml}</div>
+    `;
+  } catch (_) {
+    body.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Не удалось загрузить сводку воронки.</div>';
+  }
+}
+
+document.getElementById('btn-refresh-funnel')?.addEventListener('click', () => {
+  haptic('selection');
+  loadOwnerFunnelAnalytics();
+});
+
+initAiNavigator();
 updateProDaysUI();
 renderShardsUI();
 updateProfileUI();
 CloudSync.initSync();
 syncWithServer();
+trackFunnelStep('app_opened', 'boot');
 
 document.getElementById('btn-exit-to-home')?.addEventListener('click', () => {
   sound.playTap();

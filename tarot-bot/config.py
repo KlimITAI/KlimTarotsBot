@@ -49,7 +49,7 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=60"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=61"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 
 PROMO_VIDEO_PUBLIC_URL = os.environ.get(
@@ -118,3 +118,44 @@ def _parse_promos(raw: str) -> dict[str, int]:
 
 # Промокоды задаются на сервере (env PROMO_CODES="CODE:15,OTHER:10") и НИКОГДА не светятся во фронтенде.
 PROMO_CODES: dict[str, int] = _parse_promos(os.environ.get("PROMO_CODES", "FORTUNA25:25,TAROT15:15,KLIM10:10"))
+
+# Опциональный внешний LLM (OpenAI-совместимый или Gemini) с полным контекстом расклада и трезвым фоллбэком
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini").strip()
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash").strip()
+
+# Этапы воронки аналитики отвалов
+FUNNEL_STEPS: tuple[str, ...] = (
+    "app_opened",
+    "psychology_viewed",
+    "spread_selected",
+    "cards_drawn",
+    "reading_viewed",
+    "followup_asked",
+    "ai_navigator_used",
+    "paywall_opened",
+    "payment_initiated",
+)
+
+FUNNEL_STEP_LABELS: dict[str, str] = {
+    "app_opened": "Вход в Mini App",
+    "psychology_viewed": "Психология и практики",
+    "spread_selected": "Выбор расклада",
+    "cards_drawn": "Вытягивание карт",
+    "reading_viewed": "Доскролл до конца трактовки",
+    "followup_asked": "Уточнение в модалке",
+    "ai_navigator_used": "AI-навигатор в профиле",
+    "paywall_opened": "Открытие тарифов / пейволла",
+    "payment_initiated": "Переход к оплате",
+}
+
+FUNNEL_CORE_ORDER: tuple[str, ...] = (
+    "app_opened",
+    "spread_selected",
+    "cards_drawn",
+    "reading_viewed",
+    "paywall_opened",
+    "payment_initiated",
+)

@@ -135,8 +135,23 @@ export function apiUpdateHistoryNote(readingId, outcome, note = undefined, isFav
   return request('PATCH', `/api/history/${encodeURIComponent(readingId)}`, payload);
 }
 
-export function apiAskReadingFollowup(readingId, question) {
-  return request('POST', '/api/reading/followup', { readingId, question });
+export function apiAskReadingFollowup(readingOrId, question = '') {
+  if (readingOrId && typeof readingOrId === 'object') {
+    return request('POST', '/api/reading/followup', readingOrId);
+  }
+  return request('POST', '/api/reading/followup', { readingId: readingOrId, question });
+}
+
+export function apiAskNavigator(query) {
+  return request('POST', '/api/ai/navigator', { query });
+}
+
+export function apiLogFunnel(step, detail = '', sessionId = '') {
+  return request('POST', '/api/analytics/funnel', { step, detail, sessionId }, 6000);
+}
+
+export function apiGetAdminFunnel(days = 30) {
+  return request('GET', `/api/admin/funnel?days=${encodeURIComponent(days)}`);
 }
 
 export function apiClearHistory() {

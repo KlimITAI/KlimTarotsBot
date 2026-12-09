@@ -190,14 +190,30 @@ def init_db(db_path: Path | None = None) -> None:
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS funnel_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 0,
+                step TEXT NOT NULL,
+                detail TEXT DEFAULT '',
+                session_id TEXT DEFAULT '',
+                ts TEXT NOT NULL
+            )
+            """
+        )
+
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_last_seen ON users(last_seen DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_events_user_ts ON events(user_id, ts DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_events_action ON events(action)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_readings_user ON readings_history(user_id, id DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_subs_expires ON subscriptions(expires_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_funnel_step ON funnel_events(step, ts DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_funnel_user ON funnel_events(user_id, id DESC)")
 
     prune_events()
+    prune_funnel_events()
     logger.info("📦 База данных SQLite успешно инициализирована (WAL-режим активен)")
 
 
@@ -932,3 +948,194 @@ def get_users_page_data(
     except Exception as exc:
         logger.warning("Ошибка get_users_page_data: %s", exc)
         return [], 0, 1
+
+
+# ─── АНАЛИТИКА ВОРОНКИ ОТВАЛОВ (FUNNEL) ───────────────────────────────────
+
+_FUNNEL_INSERTS = 0
+
+
+def prune_funnel_events(keep: int | None = None, db_path: Path | None = None) -> int:
+    limit = keep or (config.EVENTS_KEEP * 3)
+    try:
+        with get_conn(db_path) as conn:
+            cur = conn.execute(
+                "DELETE FROM funnel_events WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM funnel_events) - ?",
+                (limit,),
+            )
+            return cur.rowcount or 0
+    except Exception as exc:
+        logger.warning("prune_funnel_events: %s", exc)
+        return 0
+
+
+def log_funnel_step(
+    user_id: int,
+    step: str,
+    detail: str = "",
+    session_id: str = "",
+    username: str = "",
+    first_name: str = "",
+    dedupe_sec: int = 0,
+    db_path: Path | None = None,
+) -> bool:
+    """Фиксирует шаг пользователя в воронке аналитики отвалов с timestamp и user_id."""
+    clean_step = str(step or "").strip()[:60]
+    if clean_step not in config.FUNNEL_STEPS:
+        return False
+    clean_detail = str(detail or "").strip()[:160]
+    clean_session = str(session_id or "").strip()[:64]
+    uid = int(user_id or 0)
+    now_dt = datetime.now(config.MSK_TZ)
+    now_iso = now_dt.isoformat()
+
+    with get_conn(db_path) as conn:
+        if dedupe_sec > 0 and (uid > 0 or clean_session):
+            cutoff_iso = (now_dt - timedelta(seconds=dedupe_sec)).isoformat()
+            prev = conn.execute(
+                """
+                SELECT id FROM funnel_events
+                WHERE user_id = ? AND step = ? AND detail = ? AND session_id = ? AND ts >= ?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (uid, clean_step, clean_detail, clean_session, cutoff_iso),
+            ).fetchone()
+            if prev:
+                return False
+        conn.execute(
+            """
+            INSERT INTO funnel_events (user_id, step, detail, session_id, ts)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (uid, clean_step, clean_detail, clean_session, now_iso),
+        )
+
+    if uid > 0 and (username or first_name):
+        upsert_user(uid, username, first_name, db_path)
+
+    global _FUNNEL_INSERTS
+    _FUNNEL_INSERTS += 1
+    if _FUNNEL_INSERTS % 400 == 0:
+        prune_funnel_events(db_path=db_path)
+    return True
+
+
+def get_funnel_analytics(days: int = 30, db_path: Path | None = None) -> dict:
+    """
+    Собирает сводку по этапам воронки:
+    уникальные пользователи, общее число событий, % от входа, шаг-к-шагу конверсия и точки отвала.
+    """
+    days = max(1, min(365, int(days or 30)))
+    since_iso = (datetime.now(config.MSK_TZ) - timedelta(days=days)).isoformat()
+    with get_conn(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, user_id, step, detail, session_id, ts
+            FROM funnel_events
+            WHERE ts >= ?
+            ORDER BY id ASC
+            """,
+            (since_iso,),
+        ).fetchall()
+
+    step_users: dict[str, set[str]] = {s: set() for s in config.FUNNEL_STEPS}
+    step_events: dict[str, int] = {s: 0 for s in config.FUNNEL_STEPS}
+    step_details: dict[str, dict[str, int]] = {s: {} for s in config.FUNNEL_STEPS}
+    actors: dict[str, dict] = {}
+    core_idx_map = {s: idx for idx, s in enumerate(config.FUNNEL_CORE_ORDER)}
+
+    for r in rows:
+        uid = int(r["user_id"] or 0)
+        sess = str(r["session_id"] or "")
+        actor = f"u:{uid}" if uid > 0 else f"s:{sess or r['id']}"
+        st = str(r["step"] or "")
+        det = str(r["detail"] or "").strip()
+        if st not in step_users:
+            continue
+
+        step_users[st].add(actor)
+        step_events[st] += 1
+        if det:
+            d_map = step_details[st]
+            d_map[det] = d_map.get(det, 0) + 1
+
+        info = actors.setdefault(
+            actor,
+            {
+                "last_step": st,
+                "last_detail": det,
+                "furthest_core": -1,
+                "furthest_step": st,
+                "has_paid": False,
+                "last_ts": str(r["ts"] or ""),
+            },
+        )
+        info["last_step"] = st
+        if det:
+            info["last_detail"] = det
+        info["last_ts"] = str(r["ts"] or "")
+        if st == "payment_initiated":
+            info["has_paid"] = True
+        c_idx = core_idx_map.get(st, -1)
+        if c_idx > info["furthest_core"]:
+            info["furthest_core"] = c_idx
+            info["furthest_step"] = st
+
+    total_actors = len(actors)
+    entry_count = max(len(step_users["app_opened"]), total_actors, 1)
+
+    stages: list[dict] = []
+    prev_core_count = entry_count
+    for st in config.FUNNEL_STEPS:
+        u_cnt = len(step_users[st])
+        e_cnt = step_events[st]
+        pct_entry = round((u_cnt / entry_count) * 100.0, 1) if total_actors > 0 else 0.0
+        pct_prev = None
+        if st in core_idx_map:
+            if st == "app_opened":
+                pct_prev = 100.0 if u_cnt > 0 else 0.0
+            else:
+                denom = max(prev_core_count, 1)
+                pct_prev = round(min(100.0, (u_cnt / denom) * 100.0), 1) if u_cnt > 0 else 0.0
+            prev_core_count = max(u_cnt, 0)
+
+        top_det = sorted(step_details[st].items(), key=lambda x: -x[1])[:3]
+        stages.append({
+            "step": st,
+            "label": config.FUNNEL_STEP_LABELS.get(st, st),
+            "isCore": st in core_idx_map,
+            "users": u_cnt,
+            "events": e_cnt,
+            "pctFromEntry": pct_entry,
+            "pctFromPrev": pct_prev,
+            "topDetails": [{"detail": k, "count": v} for k, v in top_det],
+        })
+
+    exit_counts: dict[str, int] = {}
+    dropped_users = 0
+    for info in actors.values():
+        if info["has_paid"]:
+            continue
+        dropped_users += 1
+        exit_st = info["furthest_step"] if info["furthest_core"] >= 0 else info["last_step"]
+        exit_counts[exit_st] = exit_counts.get(exit_st, 0) + 1
+
+    exit_points = [
+        {
+            "step": st,
+            "label": config.FUNNEL_STEP_LABELS.get(st, st),
+            "users": cnt,
+            "sharePct": round((cnt / max(total_actors, 1)) * 100.0, 1),
+        }
+        for st, cnt in sorted(exit_counts.items(), key=lambda x: (-x[1], config.FUNNEL_STEPS.index(x[0]) if x[0] in config.FUNNEL_STEPS else 99))
+    ]
+
+    return {
+        "days": days,
+        "totalActors": total_actors,
+        "droppedActors": dropped_users,
+        "completedActors": max(0, total_actors - dropped_users),
+        "totalEvents": len(rows),
+        "stages": stages,
+        "exitPoints": exit_points,
+    }

@@ -896,7 +896,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=60"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=61"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -1315,6 +1315,41 @@ def build_stats_report() -> str:
             short_ts = lseen[5:16] if len(lseen) >= 16 else lseen
             lines.append(f"• {escape_md(fname)}{tag} — {cnt} действ. _{short_ts}_")
 
+    try:
+        fn = database.get_funnel_analytics(30, db_path=STATS_DB_PATH)
+        if fn["totalActors"] > 0:
+            top_exit = fn["exitPoints"][0] if fn["exitPoints"] else None
+            exit_str = f" | Главный отвал: {escape_md(top_exit['label'])} ({top_exit['sharePct']}%)" if top_exit else ""
+            lines.append(f"\n📉 *Воронка (30 дн.):* `{fn['totalActors']}` уник. | Дошли до оплаты: `{fn['completedActors']}`{exit_str}")
+    except Exception:
+        pass
+
+    return "\n".join(lines)
+
+
+def build_funnel_report(days: int = 30) -> str:
+    fn = database.get_funnel_analytics(days, db_path=STATS_DB_PATH)
+    total = fn["totalActors"]
+    lines = [
+        f"📉 *ВОРОНКА И АНАЛИТИКА ОТВАЛОВ ({days} дн.)*",
+        "═══════════════════════════════",
+        f"👥 *Уникальных участников:* `{total}`",
+        f"💳 *Перешли к оплате:* `{fn['completedActors']}` | 🚪 *Не дошли / вышли:* `{fn['droppedActors']}`",
+        f"🧾 *Событий воронки:* `{fn['totalEvents']}`\n",
+        "📊 *Конверсия по этапам:*",
+    ]
+    for st in fn["stages"]:
+        bar_len = max(0, min(10, round((st["pctFromEntry"] or 0) / 10)))
+        bar = "▓" * bar_len + "░" * (10 - bar_len)
+        prev_txt = f" (шаг: {st['pctFromPrev']}%)" if st["isCore"] and st["pctFromPrev"] is not None else ""
+        lines.append(f"`{bar}` *{escape_md(st['label'])}*\n   └ `{st['users']}` уник. (`{st['pctFromEntry']}%` от входа){prev_txt}")
+
+    if fn["exitPoints"]:
+        lines.append("\n🚪 *Главные точки отвала пользователей:*")
+        for ep in fn["exitPoints"][:5]:
+            lines.append(f"• *{escape_md(ep['label'])}* — `{ep['users']}` чел. (`{ep['sharePct']}%`)")
+    else:
+        lines.append("\n_Пока недостаточно данных по точкам выхода — события собираются автоматически._")
     return "\n".join(lines)
 
 
@@ -1483,6 +1518,7 @@ def build_admin_dashboard_text() -> str:
         "• `/unban <id>` — разблокировать доступ\n"
         "• `/broadcast <текст>` — сделать рассылку всем пользователям\n"
         "• `/stats` — сводный отчёт аналитики\n"
+        "• `/funnel` — воронка конверсии и точки отвала\n"
         "• `/logs` — живой журнал действий\n"
         "═══════════════════════════════\n"
         "Выберите действие:"
@@ -1564,14 +1600,17 @@ def admin_main_keyboard() -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton("📊 Статистика", callback_data="admin_stats"),
-            InlineKeyboardButton("⚡ Назначить PRO", callback_data="admin_pick_pro"),
+            InlineKeyboardButton("📉 Воронка отвалов", callback_data="admin_funnel"),
         ],
         [
-            InlineKeyboardButton("📢 Рассылка всем", callback_data="admin_broadcast_help"),
+            InlineKeyboardButton("⚡ Назначить PRO", callback_data="admin_pick_pro"),
             InlineKeyboardButton("💳 Тест оплаты", callback_data="admin_paytest"),
         ],
         [
-            InlineKeyboardButton("💾 Скачать бэкап базы", callback_data="admin_export_backup"),
+            InlineKeyboardButton("📢 Рассылка всем", callback_data="admin_broadcast_help"),
+            InlineKeyboardButton("💾 Бэкап базы", callback_data="admin_export_backup"),
+        ],
+        [
             InlineKeyboardButton("🔄 Обновить сводку", callback_data="admin_dashboard"),
         ],
     ])
@@ -1645,6 +1684,9 @@ def admin_panel_keyboard(active: str = "stats") -> InlineKeyboardMarkup:
                 "📋 Логи" if active == "stats" else "📊 Статистика",
                 callback_data="admin_logs" if active == "stats" else "admin_stats",
             ),
+        ],
+        [
+            InlineKeyboardButton("📉 Воронка отвалов", callback_data="admin_funnel"),
         ],
     ]
     if active == "logs":
@@ -1854,6 +1896,15 @@ async def cmd_logs(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     text = build_logs_report(20)
     await update.message.reply_text(text, reply_markup=admin_panel_keyboard("logs"), parse_mode=ParseMode.MARKDOWN)
+
+
+async def cmd_funnel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Отображает детальную воронку конверсии и точки отвала пользователей."""
+    uid = update.effective_user.id if update.effective_user else 0
+    if uid not in ADMIN_IDS:
+        return
+    text = build_funnel_report(30)
+    await update.message.reply_text(text, reply_markup=admin_panel_keyboard("funnel"), parse_mode=ParseMode.MARKDOWN)
 
 
 async def cmd_clearlogs(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2520,6 +2571,13 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 query,
                 build_logs_report(20),
                 reply_markup=admin_panel_keyboard("logs"),
+            )
+
+        elif data == "admin_funnel":
+            await safe_edit(
+                query,
+                build_funnel_report(30),
+                reply_markup=admin_panel_keyboard("funnel"),
             )
 
         elif data == "admin_clear_logs":
@@ -3579,6 +3637,7 @@ def main():
     app.add_handler(CommandHandler("unban", cmd_unban))
     app.add_handler(CommandHandler("broadcast", cmd_broadcast))
     app.add_handler(CommandHandler("stats", cmd_stats))
+    app.add_handler(CommandHandler("funnel", cmd_funnel))
     app.add_handler(CommandHandler("logs", cmd_logs))
     app.add_handler(CommandHandler("clearlogs", cmd_clearlogs))
     app.add_handler(CommandHandler("paytest", cmd_paytest))
