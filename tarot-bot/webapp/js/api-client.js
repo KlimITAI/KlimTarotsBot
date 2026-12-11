@@ -195,6 +195,10 @@ export function apiCompatAnalyze(payload) {
   return request('POST', '/api/compat/analyze', payload);
 }
 
+export function apiCalculateMatrix(payload) {
+  return request('POST', '/api/matrix/calculate', payload, 24000);
+}
+
 export function apiSpinWheel() {
   return request('POST', '/api/wheel/spin', {});
 }

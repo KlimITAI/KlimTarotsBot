@@ -8986,3 +8986,471 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 .pro-mini-guide-spoiler > summary::-webkit-details-marker {
   display: none;
 }
+
+/* ==========================================================================
+   V71: ANIMATED WIDE BENTO CARDS + МАТРИЦА СУДЬБЫ (OCTAGRAM + VIEW)
+   ========================================================================== */
+.bento-has-video > .bento-wide-left,
+.bento-has-video > .bento-wide-right,
+.bento-has-video > .chevron-icon,
+.bento-has-video > .bento-badge-free {
+  position: relative;
+  z-index: 2;
+}
+
+.bento-wide-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bento-matrix-quota-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.22);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+
+.bento-matrix-quota-pill.is-pro {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.24), rgba(168, 85, 247, 0.28));
+  border-color: rgba(251, 191, 36, 0.58);
+  color: #fef3c7;
+}
+
+.bento-matrix-quota-pill.is-exhausted {
+  background: rgba(244, 63, 94, 0.2);
+  border-color: rgba(251, 113, 133, 0.5);
+  color: #fecdd3;
+}
+
+.matrix-quota-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  background: rgba(22, 16, 46, 0.72);
+  border: 1px solid rgba(168, 85, 247, 0.26);
+  backdrop-filter: blur(12px);
+}
+
+.matrix-quota-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e9d5ff;
+  min-width: 0;
+}
+
+.matrix-quota-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.8);
+  flex-shrink: 0;
+}
+
+.matrix-quota-dot.is-exhausted {
+  background: #fb7185;
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.85);
+}
+
+.matrix-quota-pro-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.25), rgba(168, 85, 247, 0.25));
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.16s ease, box-shadow 0.2s ease;
+}
+
+.matrix-quota-pro-btn:active {
+  transform: scale(0.95);
+}
+
+.matrix-form-card {
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(15, 11, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  margin-bottom: 16px;
+}
+
+.matrix-inputs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 360px) {
+  .matrix-inputs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.matrix-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.matrix-date-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.matrix-date-text {
+  width: 100%;
+  padding-right: 36px;
+}
+
+.matrix-date-picker-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: #e9d5ff;
+  cursor: pointer;
+  overflow: hidden;
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+
+.matrix-date-picker-btn svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.matrix-native-date-overlay {
+  position: absolute;
+  inset: 0;
+  opacity: 0.01;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.matrix-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.matrix-preset-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.matrix-preset-chip:active {
+  transform: scale(0.95);
+}
+
+.matrix-result-area {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 24px;
+}
+
+.matrix-summary-card,
+.matrix-octagram-card,
+.matrix-inspector-card,
+.matrix-zone-card {
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(16, 12, 38, 0.82);
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.matrix-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.matrix-code-headline {
+  font-family: var(--font-display, 'Cormorant Garamond', Georgia, serif);
+  font-size: 21px;
+  font-weight: 700;
+  color: #fef3c7;
+  letter-spacing: 0.3px;
+}
+
+.matrix-date-badge {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(212, 175, 55, 0.14);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.matrix-pill-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+
+.matrix-metric-chip {
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.matrix-metric-chip.is-active {
+  background: rgba(212, 175, 55, 0.18);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+}
+
+.matrix-core-lead {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(241, 245, 249, 0.92);
+  margin: 0;
+}
+
+.matrix-octagram-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.matrix-octagram-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.matrix-octagram-hint {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.72);
+}
+
+.matrix-octagram-svg-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+}
+
+.matrix-octagram-svg {
+  width: 100%;
+  max-width: 348px;
+  height: auto;
+  display: block;
+  overflow: visible;
+  user-select: none;
+}
+
+.octa-node {
+  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+
+.octa-node:active circle {
+  filter: brightness(1.25);
+}
+
+.octa-node.is-selected .octa-ring {
+  stroke: #fbbf24;
+  stroke-width: 2.6;
+  filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.85));
+}
+
+.matrix-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.matrix-inspector-thumb {
+  width: 48px;
+  height: 76px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+}
+
+.matrix-inspector-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.matrix-inspector-role {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #c084fc;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  margin-bottom: 2px;
+}
+
+.matrix-inspector-title {
+  display: block;
+  font-family: var(--font-display, 'Cormorant Garamond', Georgia, serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: #fef3c7;
+  line-height: 1.15;
+}
+
+.matrix-inspector-archetype {
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(241, 245, 249, 0.9);
+  margin: 0 0 10px;
+}
+
+.matrix-tabs-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.matrix-tab-pill {
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+}
+
+.matrix-tab-pill:active {
+  transform: scale(0.96);
+}
+
+.matrix-tab-pill.active {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(212, 175, 55, 0.24));
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+}
+
+.matrix-sections-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.matrix-zone-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fde68a;
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.matrix-zone-num {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.2);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  color: #e9d5ff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.matrix-pro-lock-box {
+  position: relative;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(15, 10, 32, 0.72);
+  border: 1px dashed rgba(251, 191, 36, 0.45);
+  overflow: hidden;
+  text-align: center;
+}
+
+.matrix-pro-lock-blur {
+  filter: blur(5px);
+  opacity: 0.42;
+  user-select: none;
+  pointer-events: none;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #e2e8f0;
+  margin-bottom: 10px;
+}
+
+.matrix-pro-lock-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.28), rgba(168, 85, 247, 0.34));
+  color: #fef3c7;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(168, 85, 247, 0.28);
+}
+
+.matrix-pro-lock-cta:active {
+  transform: scale(0.96);
+}

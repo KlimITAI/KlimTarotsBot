@@ -23,6 +23,7 @@ from aiohttp import web
 import auth
 import config
 import database
+import matrix_engine
 import payments
 import tarot_engine
 
@@ -140,6 +141,20 @@ def _user_pro_status(uid: int) -> tuple[bool, str | None, int]:
 # ─── ХЕНДЛЕРЫ ─────────────────────────────────────────────
 
 _LAST_OPEN_LOG: dict[int, float] = {}
+_GUEST_MATRIX_LOG: dict[tuple[str, str], int] = {}
+
+
+def _guest_matrix_info(request: web.Request) -> tuple[tuple[str, str], dict]:
+    day_key = datetime.now(config.MSK_TZ).strftime("%Y-%m-%d")
+    fwd = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    ip = fwd or (request.remote or "guest")
+    if len(_GUEST_MATRIX_LOG) > 4000:
+        for k in [k for k in list(_GUEST_MATRIX_LOG) if k[1] != day_key]:
+            _GUEST_MATRIX_LOG.pop(k, None)
+    gkey = (ip, day_key)
+    used = int(_GUEST_MATRIX_LOG.get(gkey, 0))
+    limit = config.FREE_DAILY_MATRIX_LIMIT
+    return gkey, {"used": used, "limit": limit, "remaining": max(0, limit - used)}
 
 
 async def handle_health(request: web.Request) -> web.Response:
@@ -147,7 +162,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v70",
+        "version": "v71",
     })
 
 
@@ -235,6 +250,12 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         if has_full
         else database.get_daily_spread_usage(uid, config.FREE_DAILY_SPREADS_LIMIT)
     )
+    if has_full:
+        daily_matrix = {"used": 0, "limit": 999, "remaining": 999}
+    elif uid:
+        daily_matrix = database.get_daily_matrix_usage(uid, config.FREE_DAILY_MATRIX_LIMIT)
+    else:
+        _, daily_matrix = _guest_matrix_info(request)
     tripwire = payments.get_tripwire_info(uid, has_full, config.STATS_DB_PATH)
     auto_promo = payments.get_user_discount_bonus(uid, config.STATS_DB_PATH)
     practice_stats = database.get_user_practice_stats(uid)
@@ -310,6 +331,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "referralBonusDays": ref_stats["bonusDays"],
             "referralStats": ref_stats,
             "dailySpreads": daily_spreads,
+            "dailyMatrix": daily_matrix,
             "tripwire": tripwire,
             "autoPromo": auto_promo,
             "practiceStats": practice_stats,
@@ -848,6 +870,144 @@ async def handle_compat_analyze(request: web.Request) -> web.Response:
     return web.json_response({"status": "ok", **result})
 
 
+async def handle_matrix_calculate(request: web.Request) -> web.Response:
+    """Расчёт Матрицы Судьбы (22 Аркана): 1 раз/день для Free (с PRO-замком на глубокие блоки), безлимит в PRO."""
+    user = await _authenticate(request, allow_guest=True)
+    uid = user["id"]
+    body = await request.json() if request.can_read_body else {}
+
+    birthdate = str(body.get("birthdate") or "").strip()[:24]
+    person_name = str(body.get("name") or "").strip()[:40]
+    try:
+        result = matrix_engine.calculate_matrix(birthdate, person_name=person_name)
+    except ValueError as exc:
+        return web.json_response({"status": "error", "message": str(exc)}, status=400)
+
+    is_pro, _, _ = _user_pro_status(uid)
+    has_full = is_pro or user["is_owner"]
+
+    if uid == 0:
+        gkey, ginfo = _guest_matrix_info(request)
+        if ginfo["remaining"] <= 0:
+            return web.json_response(
+                {
+                    "status": "daily_limit",
+                    "kind": "matrix",
+                    "used": ginfo["used"],
+                    "limit": ginfo["limit"],
+                    "trialPlan": payments.PLANS["trial"],
+                    "message": "Бесплатный расчёт Матрицы Судьбы доступен 1 раз в день. Откройте PRO для безлимита.",
+                },
+                status=429,
+            )
+        _GUEST_MATRIX_LOG[gkey] = ginfo["used"] + 1
+        daily_matrix = {
+            "used": ginfo["used"] + 1,
+            "limit": ginfo["limit"],
+            "remaining": max(0, ginfo["limit"] - (ginfo["used"] + 1)),
+        }
+    elif not has_full:
+        quota_ok, used_now = database.claim_daily_matrix_quota(uid, config.FREE_DAILY_MATRIX_LIMIT)
+        if not quota_ok:
+            database.log_funnel_step(uid, "paywall_opened", detail="matrix_daily_limit")
+            return web.json_response(
+                {
+                    "status": "daily_limit",
+                    "kind": "matrix",
+                    "used": used_now,
+                    "limit": config.FREE_DAILY_MATRIX_LIMIT,
+                    "trialPlan": payments.PLANS["trial"],
+                    "message": "Лимит 1 бесплатный расчёт Матрицы Судьбы в день исчерпан.",
+                },
+                status=429,
+            )
+        daily_matrix = {
+            "used": used_now,
+            "limit": config.FREE_DAILY_MATRIX_LIMIT,
+            "remaining": max(0, config.FREE_DAILY_MATRIX_LIMIT - used_now),
+        }
+    else:
+        daily_matrix = {"used": 0, "limit": 999, "remaining": 999}
+
+    if has_full:
+        ai_summary = await matrix_engine.ai_synthesize_matrix_async(result)
+        result["aiSummary"] = ai_summary
+        result["paywallLocked"] = False
+        payload_out = result
+    else:
+        payload_out = matrix_engine.redact_matrix_for_free(result)
+        payload_out["aiSummary"] = (
+            "🔒 Персональный AI-разбор Матрицы Судьбы от Оракула и рекомендации по деньгам/любви доступны в режиме PRO."
+        )
+
+    if uid:
+        nodes = payload_out["nodes"]
+        nums = payload_out["numbers"]
+        label_name = f" ({payload_out['name']})" if payload_out.get("name") else ""
+        matrix_cards = [
+            {
+                "name": f"{nodes['a']['num']} · {nodes['a']['name']}",
+                "emoji": nodes["a"]["emoji"],
+                "img": nodes["a"]["img"],
+                "reversed": False,
+                "position": "Характер (A)",
+                "meaning": nodes["a"]["plus"],
+            },
+            {
+                "name": f"{nodes['e']['num']} · {nodes['e']['name']}",
+                "emoji": nodes["e"]["emoji"],
+                "img": nodes["e"]["img"],
+                "reversed": False,
+                "position": "Центр силы (E)",
+                "meaning": nodes["e"]["archetype"],
+            },
+            {
+                "name": f"{nodes['c1']['num']} · {nodes['c1']['name']}",
+                "emoji": nodes["c1"]["emoji"],
+                "img": nodes["c1"]["img"],
+                "reversed": False,
+                "position": "Деньги (C1)",
+                "meaning": nodes["c1"]["money"],
+            },
+        ]
+        reading_id = database.save_reading(
+            user_id=uid,
+            spread_key="matrix_destiny",
+            spread_name=f"Матрица Судьбы: {payload_out['birthdate']}{label_name}",
+            cards=matrix_cards,
+            synthesis={
+                "intro": payload_out["synthesis"]["coreSummary"],
+                "arc": payload_out.get("aiSummary") or payload_out["synthesis"]["shadowAlert"],
+                "blindSpot": nodes["d"]["karma"],
+                "keyAdvice": payload_out["synthesis"]["keyAction"],
+            },
+            question=f"Дата рождения: {payload_out['birthdate']} · Код {nums['a']}·{nums['e']}·{nums['c']}",
+            source="webapp",
+        )
+        payload_out["readingId"] = reading_id
+        database.log_user_event(
+            uid,
+            user["username"],
+            user["first_name"],
+            "Матрица Судьбы",
+            f"Расчёт {payload_out['birthdate']}{label_name} (код {nums['a']}·{nums['e']}·{nums['c']})",
+        )
+        database.log_funnel_step(
+            uid,
+            "matrix_calculated",
+            detail=f"{nums['a']}-{nums['e']}-{nums['c']}",
+            username=user.get("username", ""),
+            first_name=user.get("first_name", ""),
+        )
+        ref_activated = _fire_referral_activation(uid)
+    else:
+        ref_activated = False
+
+    payload_out["referralActivated"] = ref_activated
+    payload_out["dailyMatrix"] = daily_matrix
+    return web.json_response({"status": "ok", **payload_out})
+
+
 async def handle_payments_status(request: web.Request) -> web.Response:
     """Возвращает реальный подтверждённый статус подписки и инвойсов из БД после закрытия окна оплаты."""
     user = await _authenticate(request, allow_guest=True)
@@ -1074,6 +1234,7 @@ def create_api_app() -> web.Application:
     app.router.add_patch("/api/history/{id}", handle_history_patch)
     app.router.add_delete("/api/history", handle_history_delete)
     app.router.add_post("/api/compat/analyze", handle_compat_analyze)
+    app.router.add_post("/api/matrix/calculate", handle_matrix_calculate)
     app.router.add_get("/api/payments/plans", handle_payments_plans)
     app.router.add_get("/api/payments/status", handle_payments_status)
     app.router.add_post("/api/payments/check-promo", handle_payments_check_promo)

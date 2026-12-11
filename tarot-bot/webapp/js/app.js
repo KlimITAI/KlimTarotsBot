@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=70';
+import * as api from './api-client.js?v=71';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -1456,6 +1456,10 @@ const state = {
   deckStyle: localStorage.getItem('klim_tarot_deck_style') || 'classic', // 'classic' | 'dark' | 'neon'
   profileArchiveTab: 'recent', // 'recent' | 'favorites' | 'accuracy'
   dailySpreads: { used: 0, limit: 2, remaining: 2 },
+  dailyMatrix: { used: 0, limit: 1, remaining: 1 },
+  matrixResult: null,
+  matrixSelectedNode: 'e',
+  matrixTab: 'core',
   referralStats: null,
   tripwire: { active: false, untilMs: 0 },
   autoPromo: null,
@@ -1620,22 +1624,37 @@ function showDailyLimitPaywallModal(limitInfo = null) {
     navigateTo('plans');
     return;
   }
-  const used = Number(limitInfo?.used ?? state.dailySpreads?.used ?? 2);
-  const limit = Number(limitInfo?.limit ?? state.dailySpreads?.limit ?? 2);
+  const isMatrix = limitInfo?.kind === 'matrix';
+  const used = Number(limitInfo?.used ?? (isMatrix ? state.dailyMatrix?.used : state.dailySpreads?.used) ?? (isMatrix ? 1 : 2));
+  const limit = Number(limitInfo?.limit ?? (isMatrix ? state.dailyMatrix?.limit : state.dailySpreads?.limit) ?? (isMatrix ? 1 : 2));
+  const heading = isMatrix ? `Лимит Матрицы Судьбы (${used}/${limit})` : `Дневной лимит Free (${used}/${limit})`;
+  const subtitle = isMatrix
+    ? `Бесплатно доступен ${limit} расчёт Матрицы Судьбы в день (счётчик обновится в 00:00 МСК). В PRO можно считать даты себе, близким и партнёрам без ограничений.`
+    : `Бесплатно доступно до ${limit} полноценных раскладов в день (Карта дня и Оракул «Да/Нет» остаются без ограничений).`;
+  const perksHtml = isMatrix
+    ? `
+        <div>✦ Безлимит расчётов Матрицы Судьбы по любым датам</div>
+        <div>✦ Денежный канал, любовь, таланты и кармический хвост</div>
+        <div>✦ Персональный AI-разбор Оракула и 3 предназначения</div>
+        <div>✦ Безлимитные расклады Таро, совместимость и стили колоды</div>
+      `
+    : `
+        <div>✦ Безлимитные расклады каждый день</div>
+        <div>✦ Открытие 3+ карт, Итога и Трезвого разбора</div>
+        <div>✦ AI-чат до 3 уточнений и Анализ Тени</div>
+        <div>✦ Полная совместимость и стили колоды</div>
+      `;
   haptic('warning');
   sound.playTap();
   body.innerHTML = `
     <div style="text-align:center;padding:8px 4px 4px;">
       <div style="font-size:40px;margin-bottom:8px;">⚡</div>
-      <h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:26px;">Дневной лимит Free (${used}/${limit})</h2>
+      <h2 style="margin:0 0 8px;font-family:var(--font-display);font-size:26px;">${heading}</h2>
       <p style="font-size:13.5px;color:var(--text-dim);line-height:1.5;margin:0 0 14px;">
-        Бесплатно доступно до ${limit} полноценных раскладов в день (Карта дня и Оракул «Да/Нет» остаются без ограничений).
+        ${subtitle}
       </p>
       <div class="daily-limit-perks">
-        <div>✦ Безлимитные расклады каждый день</div>
-        <div>✦ Открытие 3+ карт, Итога и Трезвого разбора</div>
-        <div>✦ AI-чат до 3 уточнений и Анализ Тени</div>
-        <div>✦ Полная совместимость и стили колоды</div>
+        ${perksHtml}
       </div>
       <button type="button" class="btn-primary btn-glow" id="btn-limit-trial-pay" style="width:100%;margin:14px 0 8px;">
         ⚡ Открыть Пробный PRO · 99 ₽ (10 дн.)
@@ -1686,6 +1705,7 @@ const VIEW_TITLES = {
   friend: 'Для друга',
   psychology: 'Психология',
   compat: 'Совместимость',
+  matrix: 'Матрица',
   dictionary: 'Словарь карт',
   history: 'История',
   plans: 'Тарифы',
@@ -1848,6 +1868,10 @@ function navigateTo(viewName, { push = true } = {}) {
   if (viewName !== 'psychology') stopBreathing();
   if (viewName === 'psychology') {
     trackFunnelStep('psychology_viewed', 'view');
+  }
+  if (viewName === 'matrix') {
+    trackFunnelStep('matrix_opened', 'view');
+    if (typeof refreshMatrixQuotaUI === 'function') refreshMatrixQuotaUI();
   }
   if (viewName === 'plans') {
     trackFunnelStep('paywall_opened', 'plans_view');
@@ -6484,6 +6508,7 @@ function calculateUserRank(readingsCount, isOwner) {
 }
 
 function updateProfileUI() {
+  if (typeof refreshMatrixQuotaUI === 'function') refreshMatrixQuotaUI();
   const user = getTelegramUser();
   const isOwner = isAppOwner();
   const readingsCount = getTotalReadingsCount();
@@ -6700,6 +6725,10 @@ async function syncWithServer() {
       if (data.user.dailySpreads && typeof data.user.dailySpreads === 'object') {
         state.dailySpreads = data.user.dailySpreads;
       }
+      if (data.user.dailyMatrix && typeof data.user.dailyMatrix === 'object') {
+        state.dailyMatrix = data.user.dailyMatrix;
+      }
+      if (typeof refreshMatrixQuotaUI === 'function') refreshMatrixQuotaUI();
       if (data.user.tripwire && typeof data.user.tripwire === 'object') {
         state.tripwire = data.user.tripwire;
       }
@@ -8037,3 +8066,606 @@ function initSecretLogoGlitchTrigger() {
 }
 
 initSecretLogoGlitchTrigger();
+
+/* ==========================================================================
+   V71: МАТРИЦА СУДЬБЫ (22 АРКАНА + ОКТАГРАММА + СПОЙЛЕРЫ + FREE 1/DAY / PRO)
+   ========================================================================== */
+function refreshMatrixQuotaUI() {
+  const isPro = hasProAccess();
+  const dm = state.dailyMatrix || { used: 0, limit: 1, remaining: 1 };
+  const remaining = Math.max(0, Number(dm.remaining ?? (1 - Number(dm.used || 0))));
+  const limit = Number(dm.limit || 1);
+
+  const homePill = document.getElementById('home-matrix-quota-pill');
+  if (homePill) {
+    homePill.classList.toggle('is-pro', isPro);
+    homePill.classList.toggle('is-exhausted', !isPro && remaining <= 0);
+    if (isPro) {
+      homePill.textContent = 'PRO ∞';
+    } else if (remaining <= 0) {
+      homePill.textContent = '0/1 · PRO ∞';
+    } else {
+      homePill.textContent = `${remaining}/${limit} в день`;
+    }
+  }
+
+  const bar = document.getElementById('matrix-quota-bar');
+  const txt = document.getElementById('matrix-quota-text');
+  const proBtn = document.getElementById('matrix-quota-pro-btn');
+  const dot = bar?.querySelector('.matrix-quota-dot');
+  if (dot) dot.classList.toggle('is-exhausted', !isPro && remaining <= 0);
+  if (txt) {
+    if (isPro) {
+      txt.textContent = 'PRO активен: безлимит расчётов и все каналы открыты';
+    } else if (remaining <= 0) {
+      txt.textContent = `Бесплатный лимит (${limit}/${limit}) на сегодня использован`;
+    } else {
+      txt.textContent = `Free: доступен ${remaining} бесплатный расчёт сегодня`;
+    }
+  }
+  if (proBtn) {
+    proBtn.textContent = isPro ? '∞ PRO' : 'Открыть PRO';
+  }
+}
+
+function formatMatrixDateTyping(val) {
+  const cleaned = String(val || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
+    const [y, m, d] = cleaned.split('-');
+    return `${d}.${m}.${y}`;
+  }
+  const digits = cleaned.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}.${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
+}
+
+function getSavedMatrixDates() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('klim_tarot_matrix_saved') || '[]');
+    return Array.isArray(parsed) ? parsed.slice(0, 3) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMatrixPreset(birthdate, name) {
+  if (!birthdate) return;
+  const cleanName = String(name || '').trim().slice(0, 32);
+  const existing = getSavedMatrixDates().filter((x) => x.birthdate !== birthdate);
+  const next = [{ birthdate, name: cleanName }, ...existing].slice(0, 3);
+  try {
+    localStorage.setItem('klim_tarot_matrix_saved', JSON.stringify(next));
+  } catch (_) {}
+}
+
+function renderMatrixSavedPresets() {
+  const wrap = document.getElementById('matrix-saved-dates');
+  if (!wrap) return;
+  const list = getSavedMatrixDates();
+  if (!list.length) {
+    wrap.classList.add('hidden');
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.classList.remove('hidden');
+  wrap.innerHTML = list
+    .map((item) => {
+      const label = item.name ? `${escapeHtml(item.name)} · ${escapeHtml(item.birthdate)}` : escapeHtml(item.birthdate);
+      return `<button type="button" class="matrix-preset-chip" data-preset-date="${escapeHtml(item.birthdate)}" data-preset-name="${escapeHtml(item.name || '')}">${label}</button>`;
+    })
+    .join('');
+  wrap.querySelectorAll('.matrix-preset-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      sound.playTap();
+      haptic('light');
+      const dIn = document.getElementById('matrix-birthdate-input');
+      const nIn = document.getElementById('matrix-name-input');
+      if (dIn) dIn.value = chip.dataset.presetDate || '';
+      if (nIn && chip.dataset.presetName) nIn.value = chip.dataset.presetName;
+    });
+  });
+}
+
+function renderMatrixSpoilerBlock(btnLabel, bodyHtml) {
+  return `
+    <div class="tarot-spoiler-wrap" style="margin-top:8px;">
+      <button type="button" class="tarot-spoiler-btn" aria-expanded="false" data-matrix-spoiler>
+        <span>${btnLabel}</span>
+        <span class="tarot-spoiler-arrow">▾</span>
+      </button>
+      <div class="tarot-spoiler-panel hidden">
+        ${bodyHtml}
+      </div>
+    </div>
+  `;
+}
+
+function bindMatrixSpoilers(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll('[data-matrix-spoiler]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const panel = btn.nextElementSibling;
+      if (!panel) return;
+      const expanded = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+      btn.classList.toggle('is-expanded', !expanded);
+      panel.classList.toggle('hidden', expanded);
+      sound.playTap();
+      haptic('light');
+    });
+  });
+  rootEl.querySelectorAll('[data-matrix-unlock-pro]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('medium');
+      sound.playTap();
+      trackFunnelStep('paywall_opened', 'matrix_blurred_block');
+      if (typeof openCheckoutSheet === 'function') openCheckoutSheet('trial');
+      else navigateTo('plans');
+    });
+  });
+}
+
+function renderMatrixProLock(previewText, ctaLabel = 'Открыть в PRO · 99 ₽') {
+  return `
+    <div class="matrix-pro-lock-box">
+      <div class="matrix-pro-lock-blur">${escapeHtml(previewText)}</div>
+      <button type="button" class="matrix-pro-lock-cta" data-matrix-unlock-pro>
+        <span>🔒 ${ctaLabel}</span>
+      </button>
+    </div>
+  `;
+}
+
+function renderMatrixOctagramSvg(res, selectedKey = 'e') {
+  const wrap = document.getElementById('matrix-octagram-svg-wrap');
+  if (!wrap || !res?.nodes) return;
+  const nodes = res.nodes;
+
+  const coords = [
+    { key: 'b', x: 180, y: 42, r: 21, sub: 'Талант', stroke: '#c084fc', fill: 'rgba(88, 28, 135, 0.85)' },
+    { key: 'a', x: 42, y: 180, r: 21, sub: 'Характер', stroke: '#fbbf24', fill: 'rgba(120, 53, 15, 0.85)' },
+    { key: 'c', x: 318, y: 180, r: 21, sub: 'Материя', stroke: '#34d399', fill: 'rgba(6, 78, 59, 0.85)' },
+    { key: 'd', x: 180, y: 318, r: 21, sub: 'Карма', stroke: '#fb7185', fill: 'rgba(136, 19, 55, 0.85)' },
+    { key: 'f', x: 82, y: 82, r: 16, sub: 'Род М', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
+    { key: 'g', x: 278, y: 82, r: 16, sub: 'Социум', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
+    { key: 'h', x: 278, y: 278, r: 16, sub: 'Земля М', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
+    { key: 'i', x: 82, y: 278, r: 16, sub: 'Род Ж', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
+    { key: 'b1', x: 180, y: 112, r: 15, sub: 'Дар', stroke: '#a855f7', fill: 'rgba(59, 7, 100, 0.9)' },
+    { key: 'd1', x: 180, y: 248, r: 15, sub: 'Отнош.', stroke: '#f43f5e', fill: 'rgba(76, 5, 25, 0.9)' },
+    { key: 'c1', x: 248, y: 180, r: 16, sub: 'Деньги', stroke: '#10b981', fill: 'rgba(6, 78, 59, 0.92)' },
+    { key: 'l1', x: 216, y: 216, r: 14, sub: '❤️/💰', stroke: '#fbbf24', fill: 'rgba(49, 46, 129, 0.92)' },
+    { key: 'e', x: 180, y: 180, r: 27, sub: 'Центр', stroke: '#fbbf24', fill: 'rgba(88, 28, 135, 0.95)' },
+  ];
+
+  const nodesSvg = coords
+    .map((pt) => {
+      const nd = nodes[pt.key];
+      if (!nd) return '';
+      const active = pt.key === selectedKey;
+      const lockedMark = nd.paywallRedacted ? ' 🔒' : '';
+      const numFont = pt.key === 'e' ? 18 : pt.r >= 20 ? 15 : 13;
+      return `
+        <g class="octa-node ${active ? 'is-selected' : ''}" data-octa-node="${pt.key}" role="button" tabindex="0" aria-label="${escapeHtml(nd.role)}: ${nd.num} ${escapeHtml(nd.name)}">
+          <circle class="octa-ring" cx="${pt.x}" cy="${pt.y}" r="${pt.r}" fill="${pt.fill}" stroke="${pt.stroke}" stroke-width="${active ? 2.6 : 1.5}" />
+          <text x="${pt.x}" y="${pt.y + 4}" text-anchor="middle" fill="#fef3c7" font-size="${numFont}" font-weight="800" font-family="system-ui, sans-serif">${nd.num}</text>
+          <text x="${pt.x}" y="${pt.y + pt.r + 12}" text-anchor="middle" fill="rgba(226,232,240,0.78)" font-size="9" font-weight="700" font-family="system-ui, sans-serif">${pt.sub}${lockedMark}</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  wrap.innerHTML = `
+    <svg class="matrix-octagram-svg" viewBox="0 0 360 360" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="octaGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="rgba(251, 191, 36, 0.24)" />
+          <stop offset="55%" stop-color="rgba(168, 85, 247, 0.1)" />
+          <stop offset="100%" stop-color="rgba(8, 7, 22, 0)" />
+        </radialGradient>
+      </defs>
+      <circle cx="180" cy="180" r="150" fill="url(#octaGlow)" />
+      <circle cx="180" cy="180" r="136" fill="none" stroke="rgba(251, 191, 36, 0.22)" stroke-width="1.2" stroke-dasharray="4 4" />
+      <polygon points="180,42 318,180 180,318 42,180" fill="rgba(168, 85, 247, 0.05)" stroke="rgba(251, 191, 36, 0.45)" stroke-width="1.4" />
+      <rect x="82" y="82" width="196" height="196" fill="rgba(251, 191, 36, 0.03)" stroke="rgba(192, 132, 252, 0.42)" stroke-width="1.4" />
+      <line x1="180" y1="42" x2="180" y2="318" stroke="rgba(251, 191, 36, 0.34)" stroke-width="1.1" />
+      <line x1="42" y1="180" x2="318" y2="180" stroke="rgba(251, 191, 36, 0.34)" stroke-width="1.1" />
+      <line x1="82" y1="82" x2="278" y2="278" stroke="rgba(192, 132, 252, 0.25)" stroke-width="1" stroke-dasharray="3 3" />
+      <line x1="278" y1="82" x2="82" y2="278" stroke="rgba(192, 132, 252, 0.25)" stroke-width="1" stroke-dasharray="3 3" />
+      <line x1="180" y1="248" x2="248" y2="180" stroke="rgba(251, 113, 133, 0.55)" stroke-width="1.5" />
+      ${nodesSvg}
+    </svg>
+  `;
+
+  wrap.querySelectorAll('.octa-node').forEach((g) => {
+    g.addEventListener('click', () => {
+      const k = g.dataset.octaNode;
+      if (!k) return;
+      state.matrixSelectedNode = k;
+      sound.playTap();
+      haptic('selection');
+      renderMatrixOctagramSvg(res, k);
+      renderMatrixNodeInspector(res, k);
+      document.querySelectorAll('#matrix-code-summary .matrix-metric-chip').forEach((chip) => {
+        chip.classList.toggle('is-active', chip.dataset.jumpNode === k);
+      });
+    });
+  });
+}
+
+function renderMatrixNodeInspector(res, nodeKey = 'e') {
+  const el = document.getElementById('matrix-node-inspector');
+  if (!el || !res?.nodes?.[nodeKey]) return;
+  const nd = res.nodes[nodeKey];
+  const imgSrc = escapeHtml(nd.img || './assets/cards/m00.webp');
+
+  if (nd.paywallRedacted) {
+    el.innerHTML = `
+      <div class="matrix-inspector-head">
+        <img class="matrix-inspector-thumb" src="${imgSrc}" alt="${escapeHtml(nd.name)}" loading="lazy" />
+        <div class="matrix-inspector-meta">
+          <span class="matrix-inspector-role">${escapeHtml(nd.role)}</span>
+          <span class="matrix-inspector-title">${nd.numeral} · ${nd.num} ${escapeHtml(nd.name)}</span>
+        </div>
+      </div>
+      ${renderMatrixProLock('Глубокая расшифровка этого узла, энергия в плюсе и минусе, денежные профессии и ключевой совет от Оракула.', 'Открыть узел в PRO · 99 ₽')}
+    `;
+    bindMatrixSpoilers(el);
+    return;
+  }
+
+  el.innerHTML = `
+    <div class="matrix-inspector-head">
+      <img class="matrix-inspector-thumb" src="${imgSrc}" alt="${escapeHtml(nd.name)}" loading="lazy" />
+      <div class="matrix-inspector-meta">
+        <span class="matrix-inspector-role">${escapeHtml(nd.role)}</span>
+        <span class="matrix-inspector-title">${nd.numeral} · ${nd.num} ${escapeHtml(nd.name)}</span>
+      </div>
+    </div>
+    <p class="matrix-inspector-archetype">${escapeHtml(nd.archetype)}</p>
+    ${renderMatrixSpoilerBlock(
+      '✨ Плюс, Тень и Практический совет',
+      `
+        <p style="margin:0 0 6px;"><strong>В ресурсе:</strong> ${escapeHtml(nd.plus)}</p>
+        <p style="margin:0 0 6px;"><strong>В тени:</strong> ${escapeHtml(nd.minus)}</p>
+        <p style="margin:0;"><strong>Шаг сейчас:</strong> ${escapeHtml(nd.advice)}</p>
+      `
+    )}
+  `;
+  bindMatrixSpoilers(el);
+}
+
+function renderMatrixSections(res) {
+  const body = document.getElementById('matrix-sections-body');
+  if (!body || !res?.nodes) return;
+  const tab = state.matrixTab || 'core';
+  const n = res.nodes;
+  const nums = res.numbers || {};
+  const dest = res.destinies || {};
+  const locked = Boolean(res.paywallLocked) || !hasProAccess();
+
+  if (tab === 'core') {
+    body.innerHTML = `
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>☀ Визитная карточка (${n.a.num} ${escapeHtml(n.a.name)})</span>
+          <span class="matrix-zone-num">Аркан ${n.a.numeral}</span>
+        </div>
+        <p class="matrix-core-lead">${escapeHtml(n.a.archetype)}</p>
+        ${renderMatrixSpoilerBlock(
+          '📖 Как вас считывают и как раскрыть силу',
+          `<p style="margin:0 0 6px;"><strong>Сильная сторона:</strong> ${escapeHtml(n.a.plus)}</p><p style="margin:0 0 6px;"><strong>Риск искажения:</strong> ${escapeHtml(n.a.minus)}</p><p style="margin:0;"><strong>Совет:</strong> ${escapeHtml(n.a.advice)}</p>`
+        )}
+      </div>
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>👑 Центр матрицы (${n.e.num} ${escapeHtml(n.e.name)})</span>
+          <span class="matrix-zone-num">Точка сборки</span>
+        </div>
+        <p class="matrix-core-lead">${escapeHtml(n.e.archetype)}</p>
+        ${renderMatrixSpoilerBlock(
+          '🔋 Где брать энергию и баланс',
+          `<p style="margin:0 0 6px;"><strong>В плюсе:</strong> ${escapeHtml(n.e.plus)}</p><p style="margin:0 0 6px;"><strong>Зона слива:</strong> ${escapeHtml(n.e.minus)}</p><p style="margin:0;"><strong>Действие:</strong> ${escapeHtml(n.e.advice)}</p>`
+        )}
+      </div>
+      ${
+        locked
+          ? renderMatrixProLock(
+              'Денежный канал, идеальный партнёр, кармический хвост и персональный AI-синтез Оракула закрыты в Free-версии.',
+              'Открыть всю Матрицу Судьбы · 99 ₽'
+            )
+          : ''
+      }
+    `;
+  } else if (tab === 'money') {
+    const mTriple = (nums.moneyTriple || []).join(' · ');
+    const tTriple = (nums.talentsTriple || []).join(' · ');
+    body.innerHTML = `
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>💰 Денежный канал</span>
+          <span class="matrix-zone-num">${escapeHtml(mTriple)}</span>
+        </div>
+        ${
+          locked
+            ? renderMatrixProLock(
+                `Денежные коды ${mTriple}: через какие ниши и роли к вам приходят крупные деньги и что блокирует финансовый поток.`,
+                'Открыть Деньги и Карьеру в PRO'
+              )
+            : `
+              <p class="matrix-core-lead">${escapeHtml(n.c1.money)}</p>
+              ${renderMatrixSpoilerBlock(
+                '💎 Ключ финансового прорыва и профессии',
+                `<p style="margin:0 0 6px;"><strong>Ключ (${n.moneyKey.num} ${escapeHtml(n.moneyKey.name)}):</strong> ${escapeHtml(n.moneyKey.money)}</p><p style="margin:0;"><strong>Точка входа (${n.c.num} ${escapeHtml(n.c.name)}):</strong> ${escapeHtml(n.c.advice)}</p>`
+              )}
+            `
+        }
+      </div>
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>🌟 Таланты и интуиция</span>
+          <span class="matrix-zone-num">${escapeHtml(tTriple)}</span>
+        </div>
+        ${
+          locked
+            ? renderMatrixProLock('Раскрытие природных талантов, творческого канала и духовного дара души.', 'Открыть Таланты в PRO')
+            : `
+              <p class="matrix-core-lead">${escapeHtml(n.b.archetype)}</p>
+              ${renderMatrixSpoilerBlock(
+                '🔮 Дар души и как монетизировать',
+                `<p style="margin:0 0 6px;"><strong>Талант (${n.b.num}):</strong> ${escapeHtml(n.b.plus)}</p><p style="margin:0;"><strong>Внутренний дар (${n.b1.num}):</strong> ${escapeHtml(n.b1.advice)}</p>`
+              )}
+            `
+        }
+      </div>
+    `;
+  } else if (tab === 'love') {
+    const lTriple = (nums.loveTriple || []).join(' · ');
+    const kTriple = (nums.karmaTriple || []).join(' · ');
+    body.innerHTML = `
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>❤️ Канал Любви и Партнёра</span>
+          <span class="matrix-zone-num">${escapeHtml(lTriple)}</span>
+        </div>
+        ${
+          locked
+            ? renderMatrixProLock(`Коды притяжения ${lTriple}: какой партнёр подходит именно вам и как убрать сценарий разочарования.`, 'Открыть Канал Любви в PRO')
+            : `
+              <p class="matrix-core-lead">${escapeHtml(n.l1.love)}</p>
+              ${renderMatrixSpoilerBlock(
+                '💞 Магнит притяжения и вход в союз',
+                `<p style="margin:0 0 6px;"><strong>Вход (${n.d1.num} ${escapeHtml(n.d1.name)}):</strong> ${escapeHtml(n.d1.love)}</p><p style="margin:0;"><strong>Идеальный вектор (${n.loveKey.num}):</strong> ${escapeHtml(n.loveKey.love)}</p>`
+              )}
+            `
+        }
+      </div>
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>⛓ Кармический хвост</span>
+          <span class="matrix-zone-num">${escapeHtml(kTriple)}</span>
+        </div>
+        ${
+          locked
+            ? renderMatrixProLock(`Главный кармический узел ${kTriple}: повторяющиеся уроки и точная точка выхода из минуса.`, 'Открыть Кармический хвост в PRO')
+            : `
+              <p class="matrix-core-lead">${escapeHtml(n.d.karma)}</p>
+              ${renderMatrixSpoilerBlock(
+                '🕯 Как проработать кармический урок',
+                `<p style="margin:0 0 6px;"><strong>Главный экзамен (${n.d.num}):</strong> ${escapeHtml(n.d.minus)}</p><p style="margin:0;"><strong>Переход в плюс:</strong> ${escapeHtml(n.d.advice)}</p>`
+              )}
+            `
+        }
+      </div>
+    `;
+  } else {
+    const pers = dest.personal || {};
+    const soc = dest.social || {};
+    const spir = dest.spiritual || {};
+    body.innerHTML = `
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>🧭 Личное предназначение (20–40 лет)</span>
+          <span class="matrix-zone-num">${pers.num || ''} ${escapeHtml(pers.name || '')}</span>
+        </div>
+        <p class="matrix-core-lead">${escapeHtml(pers.archetype || '')}</p>
+        ${renderMatrixSpoilerBlock(
+          '📌 Задача этапа и подсказка',
+          `<p style="margin:0 0 6px;"><strong>Вектор:</strong> ${escapeHtml(pers.plus || '')}</p><p style="margin:0;"><strong>Совет:</strong> ${escapeHtml(pers.advice || '')}</p>`
+        )}
+      </div>
+      <div class="matrix-zone-card">
+        <div class="matrix-zone-title">
+          <span>🌌 Социальное, Духовное и AI-синтез Оракула</span>
+          <span class="matrix-zone-num">${soc.num || ''} · ${spir.num || ''}</span>
+        </div>
+        ${
+          locked
+            ? renderMatrixProLock(
+                res.aiSummary || 'Социальное предназначение 40–60, духовная цель 60+ и персональный AI-разбор вашей матрицы от Оракула.',
+                'Разблокировать AI-синтез и Предназначения в PRO'
+              )
+            : `
+              <p class="matrix-core-lead">${escapeHtml(res.aiSummary || res.synthesis?.shadowAlert || '')}</p>
+              ${renderMatrixSpoilerBlock(
+                '🏛 Социальная и духовная миссия',
+                `<p style="margin:0 0 6px;"><strong>Социум (40–60):</strong> ${soc.num} ${escapeHtml(soc.name || '')} — ${escapeHtml(soc.plus || '')}</p><p style="margin:0;"><strong>Духовный итог (60+):</strong> ${spir.num} ${escapeHtml(spir.name || '')} — ${escapeHtml(spir.advice || '')}</p>`
+              )}
+            `
+        }
+      </div>
+    `;
+  }
+
+  bindMatrixSpoilers(body);
+}
+
+function renderMatrixResult(res) {
+  const area = document.getElementById('matrix-result-area');
+  const sumEl = document.getElementById('matrix-code-summary');
+  if (!area || !sumEl || !res?.nodes) return;
+
+  area.classList.remove('hidden');
+  const nums = res.numbers || {};
+  const syn = res.synthesis || {};
+  const selKey = state.matrixSelectedNode || 'e';
+  const chips = [
+    { key: 'a', label: `A · Характер ${nums.a}` },
+    { key: 'e', label: `E · Центр ${nums.e}` },
+    { key: 'c1', label: `C1 · Деньги ${nums.c1}` },
+    { key: 'l1', label: `L1 · Любовь ${nums.l1}` },
+    { key: 'd', label: `D · Карма ${nums.d}` },
+  ];
+
+  sumEl.innerHTML = `
+    <div class="matrix-summary-top">
+      <div class="matrix-code-headline">${escapeHtml(syn.headline || `Код ${nums.a} · ${nums.e} · ${nums.c}`)}</div>
+      <span class="matrix-date-badge">${res.name ? `${escapeHtml(res.name)} · ` : ''}${escapeHtml(res.birthdate)}</span>
+    </div>
+    <p class="matrix-core-lead">${escapeHtml(syn.coreSummary || '')}</p>
+    <div class="matrix-pill-metrics">
+      ${chips
+        .map(
+          (ch) =>
+            `<button type="button" class="matrix-metric-chip ${ch.key === selKey ? 'is-active' : ''}" data-jump-node="${ch.key}">${ch.label}</button>`
+        )
+        .join('')}
+    </div>
+  `;
+
+  sumEl.querySelectorAll('[data-jump-node]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.jumpNode;
+      if (!k) return;
+      state.matrixSelectedNode = k;
+      sound.playTap();
+      haptic('selection');
+      renderMatrixOctagramSvg(res, k);
+      renderMatrixNodeInspector(res, k);
+      sumEl.querySelectorAll('[data-jump-node]').forEach((b) => b.classList.toggle('is-active', b === btn));
+    });
+  });
+
+  renderMatrixOctagramSvg(res, selKey);
+  renderMatrixNodeInspector(res, selKey);
+  renderMatrixSections(res);
+}
+
+async function runMatrixCalculation() {
+  const btn = document.getElementById('btn-calc-matrix');
+  const dateInput = document.getElementById('matrix-birthdate-input');
+  const nameInput = document.getElementById('matrix-name-input');
+  const rawDate = String(dateInput?.value || '').trim();
+  const cleanName = String(nameInput?.value || '').trim();
+
+  if (!/^\d{2}\.\d{2}\.\d{4}$/.test(rawDate) && !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    haptic('warning');
+    showToast('Введите дату рождения в формате ДД.ММ.ГГГГ');
+    dateInput?.focus();
+    return;
+  }
+
+  if (!hasProAccess() && state.dailyMatrix && state.dailyMatrix.remaining <= 0) {
+    trackFunnelStep('paywall_opened', 'matrix_daily_limit');
+    showDailyLimitPaywallModal({ ...state.dailyMatrix, kind: 'matrix' });
+    return;
+  }
+
+  const area = document.getElementById('matrix-result-area');
+  if (btn) btn.disabled = true;
+  if (area) area.classList.remove('hidden');
+  const sumEl = document.getElementById('matrix-code-summary');
+  if (sumEl) sumEl.innerHTML = '<div class="skeleton-block" style="height:120px;"></div>';
+
+  try {
+    const res = await api.apiCalculateMatrix({ birthdate: rawDate, name: cleanName });
+    if (res?.dailyMatrix) state.dailyMatrix = res.dailyMatrix;
+    state.matrixResult = res;
+    state.matrixSelectedNode = 'e';
+    state.matrixTab = 'core';
+    document.querySelectorAll('#matrix-tabs-row .matrix-tab-pill').forEach((p) => {
+      p.classList.toggle('active', p.dataset.mtab === 'core');
+    });
+    saveMatrixPreset(res.birthdate, res.name);
+    renderMatrixSavedPresets();
+    refreshMatrixQuotaUI();
+    renderMatrixResult(res);
+    sound.playCardFlip(true, false);
+    haptic('success');
+    if (res.referralActivated) syncWithServer();
+  } catch (err) {
+    if (err?.status === 429 || err?.data?.status === 'daily_limit') {
+      state.dailyMatrix = {
+        used: Number(err?.data?.used ?? 1),
+        limit: Number(err?.data?.limit ?? 1),
+        remaining: 0,
+      };
+      refreshMatrixQuotaUI();
+      if (area && !state.matrixResult) area.classList.add('hidden');
+      showDailyLimitPaywallModal({ ...state.dailyMatrix, kind: 'matrix' });
+      return;
+    }
+    if (area && !state.matrixResult) area.classList.add('hidden');
+    haptic('warning');
+    showToast(err?.data?.message || err?.message || 'Проверьте корректность даты рождения');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function initMatrixView() {
+  const dateText = document.getElementById('matrix-birthdate-input');
+  const datePicker = document.getElementById('matrix-date-picker');
+  const calcBtn = document.getElementById('btn-calc-matrix');
+  const proBtn = document.getElementById('matrix-quota-pro-btn');
+  const tabsRow = document.getElementById('matrix-tabs-row');
+
+  if (dateText) {
+    dateText.addEventListener('input', (e) => {
+      const formatted = formatMatrixDateTyping(e.target.value);
+      if (e.target.value !== formatted) e.target.value = formatted;
+    });
+    dateText.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runMatrixCalculation();
+      }
+    });
+  }
+
+  if (datePicker && dateText) {
+    datePicker.addEventListener('change', (e) => {
+      const formatted = formatMatrixDateTyping(e.target.value);
+      if (formatted) {
+        dateText.value = formatted;
+        sound.playTap();
+        haptic('light');
+      }
+    });
+  }
+
+  calcBtn?.addEventListener('click', runMatrixCalculation);
+  proBtn?.addEventListener('click', () => {
+    haptic('light');
+    sound.playTap();
+    trackFunnelStep('paywall_opened', 'matrix_quota_pill');
+    navigateTo('plans');
+  });
+
+  tabsRow?.querySelectorAll('.matrix-tab-pill').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      const tab = pill.dataset.mtab;
+      if (!tab) return;
+      state.matrixTab = tab;
+      sound.playTap();
+      haptic('selection');
+      tabsRow.querySelectorAll('.matrix-tab-pill').forEach((p) => p.classList.toggle('active', p === pill));
+      if (state.matrixResult) renderMatrixSections(state.matrixResult);
+    });
+  });
+
+  renderMatrixSavedPresets();
+  refreshMatrixQuotaUI();
+}
+
+initMatrixView();

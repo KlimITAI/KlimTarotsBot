@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=70" />
+  <link rel="stylesheet" href="./css/styles.css?v=71" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -319,7 +319,11 @@
               </div>
             </button>
 
-            <button class="bento-card bento-wide bento-accent-gold" data-nav="spreads">
+            <button class="bento-card bento-wide bento-accent-gold bento-has-video" data-nav="spreads">
+              <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" poster="./assets/spreads-poster.jpg" aria-hidden="true">
+                <source src="./assets/bg-spreads.mp4" type="video/mp4" />
+              </video>
+              <div class="bento-video-overlay" aria-hidden="true"></div>
               <div class="bento-wide-left">
                 <div class="bento-icon icon-gold">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -333,6 +337,30 @@
                 </div>
               </div>
               <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+
+            <button class="bento-card bento-wide bento-accent-purple bento-has-video" data-nav="matrix" id="home-btn-matrix">
+              <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" poster="./assets/matrix-poster.jpg" aria-hidden="true">
+                <source src="./assets/bg-matrix.mp4" type="video/mp4" />
+              </video>
+              <div class="bento-video-overlay" aria-hidden="true"></div>
+              <div class="bento-wide-left">
+                <div class="bento-icon icon-purple">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="4.5" y="4.5" width="15" height="15" rx="2"/>
+                    <rect x="4.5" y="4.5" width="15" height="15" rx="2" transform="rotate(45 12 12)"/>
+                    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+                  </svg>
+                </div>
+                <div class="bento-meta">
+                  <span class="bento-title">Матрица Судьбы</span>
+                  <span class="bento-sub">22 Аркана · Код даты, деньги и карма</span>
+                </div>
+              </div>
+              <div class="bento-wide-right">
+                <span class="bento-matrix-quota-pill" id="home-matrix-quota-pill">1 в день · PRO ∞</span>
+                <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
             </button>
 
             <button class="bento-card bento-accent-rose bento-has-video" data-nav="compat">
@@ -798,6 +826,90 @@
           </button>
 
           <div id="compat-result-card" class="compat-result-card hidden"></div>
+        </section>
+
+        <!-- ── VIEW 10B: МАТРИЦА СУДЬБЫ (22 СТАРШИХ АРКАНА) ── -->
+        <section id="view-matrix" class="subview">
+          <div class="view-intro">
+            <h2>Матрица Судьбы</h2>
+            <p>Персональная октаграмма 22 Старших Арканов: характер, деньги, любовь и кармические уроки</p>
+          </div>
+
+          <div class="matrix-quota-bar" id="matrix-quota-bar">
+            <div class="matrix-quota-left">
+              <span class="matrix-quota-dot" aria-hidden="true"></span>
+              <span id="matrix-quota-text">Free: 1 расчёт в день · PRO — безлимит</span>
+            </div>
+            <button type="button" class="matrix-quota-pro-btn" id="matrix-quota-pro-btn">PRO ∞</button>
+          </div>
+
+          <div class="matrix-form-card">
+            <div class="matrix-inputs-grid">
+              <div class="matrix-field-group">
+                <label class="field-label" for="matrix-birthdate-input">Дата рождения</label>
+                <div class="matrix-date-input-wrap">
+                  <input
+                    type="text"
+                    id="matrix-birthdate-input"
+                    class="glass-input matrix-date-text"
+                    placeholder="ДД.ММ.ГГГГ"
+                    inputmode="numeric"
+                    maxlength="10"
+                    autocomplete="bday"
+                  />
+                  <label class="matrix-date-picker-btn" for="matrix-date-picker" title="Выбрать в календаре" aria-label="Выбрать в календаре">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="3" y="4.5" width="18" height="16.5" rx="3"/>
+                      <path d="M3 9.5h18M8 2.5v4M16 2.5v4" stroke-linecap="round"/>
+                    </svg>
+                    <input type="date" id="matrix-date-picker" class="matrix-native-date-overlay" aria-label="Календарь даты рождения" />
+                  </label>
+                </div>
+              </div>
+              <div class="matrix-field-group">
+                <label class="field-label" for="matrix-name-input">Имя (необязательно)</label>
+                <input
+                  type="text"
+                  id="matrix-name-input"
+                  class="glass-input"
+                  placeholder="Себе или партнёру"
+                  maxlength="32"
+                />
+              </div>
+            </div>
+
+            <div class="matrix-presets-row hidden" id="matrix-saved-dates"></div>
+
+            <button type="button" class="btn-fusion-primary" id="btn-calc-matrix" style="width:100%;margin-top:12px;">
+              <span>Рассчитать Матрицу Судьбы</span>
+              <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+
+          <div id="matrix-result-area" class="matrix-result-area hidden">
+            <div id="matrix-code-summary" class="matrix-summary-card"></div>
+
+            <div class="matrix-octagram-card">
+              <div class="matrix-octagram-head">
+                <span class="matrix-octagram-title">✦ Октаграмма 22 Арканов</span>
+                <span class="matrix-octagram-hint">Нажмите на узел схемы</span>
+              </div>
+              <div id="matrix-octagram-svg-wrap" class="matrix-octagram-svg-wrap"></div>
+            </div>
+
+            <div id="matrix-node-inspector" class="matrix-inspector-card"></div>
+
+            <div class="matrix-tabs-row" id="matrix-tabs-row">
+              <button type="button" class="matrix-tab-pill active" data-mtab="core">Суть</button>
+              <button type="button" class="matrix-tab-pill" data-mtab="money">Деньги</button>
+              <button type="button" class="matrix-tab-pill" data-mtab="love">Любовь и Карма</button>
+              <button type="button" class="matrix-tab-pill" data-mtab="destiny">Предназначение</button>
+            </div>
+
+            <div id="matrix-sections-body" class="matrix-sections-body"></div>
+          </div>
         </section>
 
         <!-- ── VIEW 8: SUBSCRIPTION PLANS (ЮKASSA & SCREENSHOTS) ── -->
@@ -1532,6 +1644,6 @@
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
   <audio id="glitch-edit-audio" preload="none" src="./assets/klim-glitch-edit.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=70"></script>
+  <script type="module" src="./js/app.js?v=71"></script>
 </body>
 </html>

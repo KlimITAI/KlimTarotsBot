@@ -145,6 +145,17 @@ def init_db(db_path: Path | None = None) -> None:
 
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS daily_matrix_quota (
+                user_id INTEGER NOT NULL,
+                day_key TEXT NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, day_key)
+            )
+            """
+        )
+
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS daily_cards (
                 user_id INTEGER NOT NULL,
                 period_key TEXT NOT NULL,
@@ -696,6 +707,52 @@ def get_daily_spread_usage(
     with get_conn(db_path) as conn:
         row = conn.execute(
             "SELECT count FROM daily_spread_quota WHERE user_id = ? AND day_key = ?",
+            (user_id, day_key),
+        ).fetchone()
+    used = int(row["count"]) if row else 0
+    return {"used": used, "limit": limit, "remaining": max(0, limit - used)}
+
+
+def claim_daily_matrix_quota(
+    user_id: int,
+    limit: int = config.FREE_DAILY_MATRIX_LIMIT,
+    db_path: Path | None = None,
+) -> tuple[bool, int]:
+    """Атомарно резервирует 1 бесплатный расчёт Матрицы Судьбы в день по МСК."""
+    if not user_id or user_id == config.OWNER_TELEGRAM_ID:
+        return True, 0
+    day_key = datetime.now(config.MSK_TZ).strftime("%Y-%m-%d")
+    with get_conn(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT count FROM daily_matrix_quota WHERE user_id = ? AND day_key = ?",
+            (user_id, day_key),
+        ).fetchone()
+        cur_count = int(row["count"]) if row else 0
+        if cur_count >= limit:
+            return False, cur_count
+        conn.execute(
+            """
+            INSERT INTO daily_matrix_quota (user_id, day_key, count)
+            VALUES (?, ?, 1)
+            ON CONFLICT(user_id, day_key) DO UPDATE SET count = count + 1
+            """,
+            (user_id, day_key),
+        )
+        return True, cur_count + 1
+
+
+def get_daily_matrix_usage(
+    user_id: int,
+    limit: int = config.FREE_DAILY_MATRIX_LIMIT,
+    db_path: Path | None = None,
+) -> dict:
+    if not user_id:
+        return {"used": 0, "limit": limit, "remaining": limit}
+    day_key = datetime.now(config.MSK_TZ).strftime("%Y-%m-%d")
+    with get_conn(db_path) as conn:
+        row = conn.execute(
+            "SELECT count FROM daily_matrix_quota WHERE user_id = ? AND day_key = ?",
             (user_id, day_key),
         ).fetchone()
     used = int(row["count"]) if row else 0

@@ -49,7 +49,7 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=70"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=71"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 
 PROMO_VIDEO_PUBLIC_URL = os.environ.get(
@@ -87,6 +87,7 @@ HISTORY_LIMIT = 25
 FREE_HISTORY_LIMIT = int(os.environ.get("FREE_HISTORY_LIMIT", "3"))
 PRO_HISTORY_LIMIT = int(os.environ.get("PRO_HISTORY_LIMIT", "100"))
 FREE_DAILY_SPREADS_LIMIT = int(os.environ.get("FREE_DAILY_SPREADS_LIMIT", "2"))
+FREE_DAILY_MATRIX_LIMIT = int(os.environ.get("FREE_DAILY_MATRIX_LIMIT", "1"))
 
 # Безопасность: initData живёт не дольше суток; небезопасный вход по uid выключен.
 # ALLOW_INSECURE_UID=1 включайте ТОЛЬКО для локальной отладки.
@@ -130,6 +131,8 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash").strip()
 FUNNEL_STEPS: tuple[str, ...] = (
     "app_opened",
     "psychology_viewed",
+    "matrix_opened",
+    "matrix_calculated",
     "spread_selected",
     "cards_drawn",
     "reading_viewed",
@@ -142,6 +145,8 @@ FUNNEL_STEPS: tuple[str, ...] = (
 FUNNEL_STEP_LABELS: dict[str, str] = {
     "app_opened": "Вход в Mini App",
     "psychology_viewed": "Психология и практики",
+    "matrix_opened": "Открытие Матрицы Судьбы",
+    "matrix_calculated": "Расчёт Матрицы Судьбы",
     "spread_selected": "Выбор расклада",
     "cards_drawn": "Вытягивание карт",
     "reading_viewed": "Доскролл до конца трактовки",
