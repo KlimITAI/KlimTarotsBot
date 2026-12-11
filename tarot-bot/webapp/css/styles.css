@@ -9283,28 +9283,161 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
   width: 100%;
 }
 
-.matrix-octagram-svg {
+.matrix-octagram-board {
+  position: relative;
   width: 100%;
   max-width: 348px;
-  height: auto;
-  display: block;
-  overflow: visible;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #070514;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), inset 0 0 28px rgba(168, 85, 247, 0.16);
   user-select: none;
 }
 
-.octa-node {
+.matrix-octagram-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  filter: contrast(1.06) saturate(1.14);
+}
+
+.matrix-octagram-beam-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.matrix-octa-hud-top,
+.matrix-octa-hud-bot {
+  position: absolute;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 20px);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 7, 24, 0.78);
+  border: 1px solid rgba(251, 191, 36, 0.34);
+  backdrop-filter: blur(8px);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fde68a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.matrix-octa-hud-top {
+  top: 10px;
+}
+
+.matrix-octa-hud-bot {
+  bottom: 10px;
+  border-color: rgba(192, 132, 252, 0.32);
+  color: #e9d5ff;
+  font-weight: 600;
+}
+
+.octa-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--pin-accent, rgba(251, 191, 36, 0.72));
+  background: radial-gradient(circle at 30% 25%, rgba(45, 25, 86, 0.94), rgba(10, 7, 26, 0.95));
+  color: #fef3c7;
+  font-size: 13px;
+  font-weight: 800;
+  font-family: system-ui, -apple-system, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  transition: transform 0.18s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65), 0 0 10px rgba(251, 191, 36, 0.22);
+  backdrop-filter: blur(6px);
+  transition: transform 0.18s ease, box-shadow 0.22s ease, border-color 0.22s ease, background 0.22s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.octa-node:active circle {
-  filter: brightness(1.25);
+.octa-pin:active {
+  transform: translate(-50%, -50%) scale(0.94);
 }
 
-.octa-node.is-selected .octa-ring {
-  stroke: #fbbf24;
-  stroke-width: 2.6;
-  filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.85));
+.octa-pin.is-center {
+  width: 46px;
+  height: 46px;
+  font-size: 16.5px;
+  border-width: 2px;
+  border-color: #fbbf24;
+  background: radial-gradient(circle at 35% 30%, rgba(124, 58, 237, 0.96), rgba(19, 11, 45, 0.98));
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.45), inset 0 0 10px rgba(251, 191, 36, 0.35);
+}
+
+.octa-pin.is-corner {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+
+.octa-pin.is-inner {
+  width: 27px;
+  height: 27px;
+  font-size: 11px;
+}
+
+.octa-pin.is-selected {
+  transform: translate(-50%, -50%) scale(1.18);
+  border-color: #fef08a;
+  border-width: 2.2px;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.24), 0 0 22px rgba(251, 191, 36, 0.82);
+  z-index: 5;
+}
+
+.octa-pin-lock {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #1e1b4b;
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  font-size: 8px;
+  line-height: 11px;
+  text-align: center;
+}
+
+.octa-pin-tag {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(100% + 2px);
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(8, 6, 20, 0.84);
+  color: rgba(241, 245, 249, 0.88);
+  font-size: 8.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.octa-pin-tag.is-above {
+  top: auto;
+  bottom: calc(100% + 2px);
 }
 
 .matrix-inspector-head {

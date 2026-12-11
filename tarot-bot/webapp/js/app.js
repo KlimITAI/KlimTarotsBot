@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=71';
+import * as api from './api-client.js?v=72';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -8100,7 +8100,7 @@ function refreshMatrixQuotaUI() {
     } else if (remaining <= 0) {
       txt.textContent = `Бесплатный лимит (${limit}/${limit}) на сегодня использован`;
     } else {
-      txt.textContent = `Free: доступен ${remaining} бесплатный расчёт сегодня`;
+      txt.textContent = `Бесплатно: доступен ${remaining} расчёт сегодня`;
     }
   }
   if (proBtn) {
@@ -8174,8 +8174,8 @@ function renderMatrixSpoilerBlock(btnLabel, bodyHtml) {
         <span>${btnLabel}</span>
         <span class="tarot-spoiler-arrow">▾</span>
       </button>
-      <div class="tarot-spoiler-panel hidden">
-        ${bodyHtml}
+      <div class="tarot-spoiler-panel">
+        <div class="reading-micro-block">${bodyHtml}</div>
       </div>
     </div>
   `;
@@ -8184,18 +8184,24 @@ function renderMatrixSpoilerBlock(btnLabel, bodyHtml) {
 function bindMatrixSpoilers(rootEl) {
   if (!rootEl) return;
   rootEl.querySelectorAll('[data-matrix-spoiler]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    if (btn.dataset.boundMatrixSpoiler === '1') return;
+    btn.dataset.boundMatrixSpoiler = '1';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const panel = btn.nextElementSibling;
       if (!panel) return;
-      const expanded = btn.getAttribute('aria-expanded') === 'true';
-      btn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-      btn.classList.toggle('is-expanded', !expanded);
-      panel.classList.toggle('hidden', expanded);
+      const expanded = btn.classList.toggle('is-expanded');
+      btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      panel.classList.toggle('is-open', expanded);
+      panel.classList.remove('hidden');
       sound.playTap();
       haptic('light');
     });
   });
   rootEl.querySelectorAll('[data-matrix-unlock-pro]').forEach((btn) => {
+    if (btn.dataset.boundMatrixUnlock === '1') return;
+    btn.dataset.boundMatrixUnlock = '1';
     btn.addEventListener('click', () => {
       haptic('medium');
       sound.playTap();
@@ -8217,78 +8223,140 @@ function renderMatrixProLock(previewText, ctaLabel = 'Открыть в PRO · 9
   `;
 }
 
+const OCTAGRAM_PIN_COORDS = [
+  { key: 'b', x: 50.0, y: 15.1, size: 'main', sub: 'Талант', tagPos: 'above', accent: '#c084fc' },
+  { key: 'a', x: 15.2, y: 50.0, size: 'main', sub: 'Характер', tagPos: 'below', accent: '#fbbf24' },
+  { key: 'c', x: 84.6, y: 50.0, size: 'main', sub: 'Материя', tagPos: 'below', accent: '#34d399' },
+  { key: 'd', x: 50.0, y: 85.0, size: 'main', sub: 'Карма', tagPos: 'above', accent: '#fb7185' },
+  { key: 'f', x: 25.0, y: 25.0, size: 'corner', sub: 'Род М', tagPos: '', accent: '#94a3b8' },
+  { key: 'g', x: 74.5, y: 25.4, size: 'corner', sub: 'Социум', tagPos: '', accent: '#94a3b8' },
+  { key: 'h', x: 74.5, y: 74.6, size: 'corner', sub: 'Земля', tagPos: '', accent: '#94a3b8' },
+  { key: 'i', x: 25.0, y: 74.6, size: 'corner', sub: 'Род Ж', tagPos: '', accent: '#94a3b8' },
+  { key: 'b1', x: 50.0, y: 29.2, size: 'inner', sub: 'Дар', tagPos: '', accent: '#a855f7' },
+  { key: 'd1', x: 50.0, y: 68.1, size: 'inner', sub: 'Отнош.', tagPos: '', accent: '#f43f5e' },
+  { key: 'c1', x: 68.4, y: 50.0, size: 'inner', sub: 'Деньги', tagPos: '', accent: '#10b981' },
+  { key: 'l1', x: 63.2, y: 63.2, size: 'inner', sub: 'Баланс', tagPos: '', accent: '#fbbf24' },
+  { key: 'e', x: 50.0, y: 50.0, size: 'center', sub: 'Центр', tagPos: '', accent: '#fbbf24' },
+];
+
+function updateMatrixActiveNodeUI(res, selectedKey) {
+  const board = document.getElementById('matrix-octagram-board');
+  const pt = OCTAGRAM_PIN_COORDS.find((p) => p.key === selectedKey) || OCTAGRAM_PIN_COORDS[OCTAGRAM_PIN_COORDS.length - 1];
+  const nd = res?.nodes?.[pt.key];
+  if (board && nd) {
+    board.querySelectorAll('.octa-pin').forEach((b) => {
+      b.classList.toggle('is-selected', b.dataset.octaNode === pt.key);
+    });
+    const beam = document.getElementById('matrix-octa-active-beam');
+    if (beam) {
+      beam.setAttribute('x2', String(pt.x));
+      beam.setAttribute('y2', String(pt.y));
+      beam.setAttribute('opacity', pt.key === 'e' ? '0' : '0.88');
+    }
+    const halo = document.getElementById('matrix-octa-active-halo');
+    if (halo) {
+      halo.setAttribute('cx', String(pt.x));
+      halo.setAttribute('cy', String(pt.y));
+      halo.setAttribute('r', pt.key === 'e' ? '7.8' : '6.2');
+    }
+    const topHud = document.getElementById('matrix-octa-hud-top');
+    const botHud = document.getElementById('matrix-octa-hud-bot');
+    if (topHud) {
+      topHud.textContent = `✦ ${nd.numeral} · ${nd.num} ${nd.name}${nd.paywallRedacted ? ' 🔒' : ''}`;
+    }
+    if (botHud) {
+      botHud.textContent = `${nd.role}`;
+    }
+  }
+  document.querySelectorAll('#matrix-code-summary .matrix-metric-chip').forEach((chip) => {
+    chip.classList.toggle('is-active', chip.dataset.jumpNode === pt.key);
+  });
+}
+
 function renderMatrixOctagramSvg(res, selectedKey = 'e') {
   const wrap = document.getElementById('matrix-octagram-svg-wrap');
   if (!wrap || !res?.nodes) return;
   const nodes = res.nodes;
+  const selPt = OCTAGRAM_PIN_COORDS.find((p) => p.key === selectedKey) || OCTAGRAM_PIN_COORDS[OCTAGRAM_PIN_COORDS.length - 1];
+  const selNd = nodes[selPt.key] || nodes.e;
 
-  const coords = [
-    { key: 'b', x: 180, y: 42, r: 21, sub: 'Талант', stroke: '#c084fc', fill: 'rgba(88, 28, 135, 0.85)' },
-    { key: 'a', x: 42, y: 180, r: 21, sub: 'Характер', stroke: '#fbbf24', fill: 'rgba(120, 53, 15, 0.85)' },
-    { key: 'c', x: 318, y: 180, r: 21, sub: 'Материя', stroke: '#34d399', fill: 'rgba(6, 78, 59, 0.85)' },
-    { key: 'd', x: 180, y: 318, r: 21, sub: 'Карма', stroke: '#fb7185', fill: 'rgba(136, 19, 55, 0.85)' },
-    { key: 'f', x: 82, y: 82, r: 16, sub: 'Род М', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
-    { key: 'g', x: 278, y: 82, r: 16, sub: 'Социум', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
-    { key: 'h', x: 278, y: 278, r: 16, sub: 'Земля М', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
-    { key: 'i', x: 82, y: 278, r: 16, sub: 'Род Ж', stroke: '#94a3b8', fill: 'rgba(30, 41, 59, 0.9)' },
-    { key: 'b1', x: 180, y: 112, r: 15, sub: 'Дар', stroke: '#a855f7', fill: 'rgba(59, 7, 100, 0.9)' },
-    { key: 'd1', x: 180, y: 248, r: 15, sub: 'Отнош.', stroke: '#f43f5e', fill: 'rgba(76, 5, 25, 0.9)' },
-    { key: 'c1', x: 248, y: 180, r: 16, sub: 'Деньги', stroke: '#10b981', fill: 'rgba(6, 78, 59, 0.92)' },
-    { key: 'l1', x: 216, y: 216, r: 14, sub: '❤️/💰', stroke: '#fbbf24', fill: 'rgba(49, 46, 129, 0.92)' },
-    { key: 'e', x: 180, y: 180, r: 27, sub: 'Центр', stroke: '#fbbf24', fill: 'rgba(88, 28, 135, 0.95)' },
-  ];
-
-  const nodesSvg = coords
-    .map((pt) => {
-      const nd = nodes[pt.key];
-      if (!nd) return '';
-      const active = pt.key === selectedKey;
-      const lockedMark = nd.paywallRedacted ? ' 🔒' : '';
-      const numFont = pt.key === 'e' ? 18 : pt.r >= 20 ? 15 : 13;
-      return `
-        <g class="octa-node ${active ? 'is-selected' : ''}" data-octa-node="${pt.key}" role="button" tabindex="0" aria-label="${escapeHtml(nd.role)}: ${nd.num} ${escapeHtml(nd.name)}">
-          <circle class="octa-ring" cx="${pt.x}" cy="${pt.y}" r="${pt.r}" fill="${pt.fill}" stroke="${pt.stroke}" stroke-width="${active ? 2.6 : 1.5}" />
-          <text x="${pt.x}" y="${pt.y + 4}" text-anchor="middle" fill="#fef3c7" font-size="${numFont}" font-weight="800" font-family="system-ui, sans-serif">${nd.num}</text>
-          <text x="${pt.x}" y="${pt.y + pt.r + 12}" text-anchor="middle" fill="rgba(226,232,240,0.78)" font-size="9" font-weight="700" font-family="system-ui, sans-serif">${pt.sub}${lockedMark}</text>
-        </g>
-      `;
-    })
-    .join('');
+  const pinsHtml = OCTAGRAM_PIN_COORDS.map((pt) => {
+    const nd = nodes[pt.key];
+    if (!nd) return '';
+    const active = pt.key === selPt.key;
+    const sizeCls =
+      pt.size === 'center'
+        ? 'is-center'
+        : pt.size === 'corner'
+          ? 'is-corner'
+          : pt.size === 'inner'
+            ? 'is-inner'
+            : '';
+    const tagHtml = pt.tagPos
+      ? `<span class="octa-pin-tag ${pt.tagPos === 'above' ? 'is-above' : ''}">${pt.sub}</span>`
+      : '';
+    const lockHtml = nd.paywallRedacted ? '<span class="octa-pin-lock" aria-hidden="true">🔒</span>' : '';
+    return `
+      <button
+        type="button"
+        class="octa-pin ${sizeCls} ${active ? 'is-selected' : ''}"
+        data-octa-node="${pt.key}"
+        style="left:${pt.x}%;top:${pt.y}%;--pin-accent:${pt.accent};"
+        aria-label="${escapeHtml(nd.role)}: ${nd.num} ${escapeHtml(nd.name)}"
+      >
+        <span>${nd.num}</span>
+        ${lockHtml}
+        ${tagHtml}
+      </button>
+    `;
+  }).join('');
 
   wrap.innerHTML = `
-    <svg class="matrix-octagram-svg" viewBox="0 0 360 360" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <radialGradient id="octaGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="rgba(251, 191, 36, 0.24)" />
-          <stop offset="55%" stop-color="rgba(168, 85, 247, 0.1)" />
-          <stop offset="100%" stop-color="rgba(8, 7, 22, 0)" />
-        </radialGradient>
-      </defs>
-      <circle cx="180" cy="180" r="150" fill="url(#octaGlow)" />
-      <circle cx="180" cy="180" r="136" fill="none" stroke="rgba(251, 191, 36, 0.22)" stroke-width="1.2" stroke-dasharray="4 4" />
-      <polygon points="180,42 318,180 180,318 42,180" fill="rgba(168, 85, 247, 0.05)" stroke="rgba(251, 191, 36, 0.45)" stroke-width="1.4" />
-      <rect x="82" y="82" width="196" height="196" fill="rgba(251, 191, 36, 0.03)" stroke="rgba(192, 132, 252, 0.42)" stroke-width="1.4" />
-      <line x1="180" y1="42" x2="180" y2="318" stroke="rgba(251, 191, 36, 0.34)" stroke-width="1.1" />
-      <line x1="42" y1="180" x2="318" y2="180" stroke="rgba(251, 191, 36, 0.34)" stroke-width="1.1" />
-      <line x1="82" y1="82" x2="278" y2="278" stroke="rgba(192, 132, 252, 0.25)" stroke-width="1" stroke-dasharray="3 3" />
-      <line x1="278" y1="82" x2="82" y2="278" stroke="rgba(192, 132, 252, 0.25)" stroke-width="1" stroke-dasharray="3 3" />
-      <line x1="180" y1="248" x2="248" y2="180" stroke="rgba(251, 113, 133, 0.55)" stroke-width="1.5" />
-      ${nodesSvg}
-    </svg>
+    <div class="matrix-octagram-board" id="matrix-octagram-board">
+      <img class="matrix-octagram-art" src="./assets/matrix-octagram-bg.webp?v=72" alt="Октаграмма Матрицы Судьбы (22 Аркана)" loading="eager" />
+      <svg class="matrix-octagram-beam-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="octaBeamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fbbf24" />
+            <stop offset="100%" stop-color="#c084fc" />
+          </linearGradient>
+        </defs>
+        <line
+          id="matrix-octa-active-beam"
+          x1="50"
+          y1="50"
+          x2="${selPt.x}"
+          y2="${selPt.y}"
+          stroke="url(#octaBeamGrad)"
+          stroke-width="0.9"
+          stroke-dasharray="1.8 1.4"
+          opacity="${selPt.key === 'e' ? '0' : '0.88'}"
+        />
+        <circle
+          id="matrix-octa-active-halo"
+          cx="${selPt.x}"
+          cy="${selPt.y}"
+          r="${selPt.key === 'e' ? '7.8' : '6.2'}"
+          fill="rgba(251, 191, 36, 0.16)"
+          stroke="rgba(253, 224, 71, 0.72)"
+          stroke-width="0.45"
+        />
+      </svg>
+      <div class="matrix-octa-hud-top" id="matrix-octa-hud-top">✦ ${escapeHtml(selNd.numeral)} · ${selNd.num} ${escapeHtml(selNd.name)}${selNd.paywallRedacted ? ' 🔒' : ''}</div>
+      ${pinsHtml}
+      <div class="matrix-octa-hud-bot" id="matrix-octa-hud-bot">${escapeHtml(selNd.role)}</div>
+    </div>
   `;
 
-  wrap.querySelectorAll('.octa-node').forEach((g) => {
-    g.addEventListener('click', () => {
-      const k = g.dataset.octaNode;
+  wrap.querySelectorAll('.octa-pin').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.octaNode;
       if (!k) return;
       state.matrixSelectedNode = k;
       sound.playTap();
       haptic('selection');
-      renderMatrixOctagramSvg(res, k);
+      updateMatrixActiveNodeUI(res, k);
       renderMatrixNodeInspector(res, k);
-      document.querySelectorAll('#matrix-code-summary .matrix-metric-chip').forEach((chip) => {
-        chip.classList.toggle('is-active', chip.dataset.jumpNode === k);
-      });
     });
   });
 }
@@ -8540,7 +8608,7 @@ function renderMatrixResult(res) {
       state.matrixSelectedNode = k;
       sound.playTap();
       haptic('selection');
-      renderMatrixOctagramSvg(res, k);
+      updateMatrixActiveNodeUI(res, k);
       renderMatrixNodeInspector(res, k);
       sumEl.querySelectorAll('[data-jump-node]').forEach((b) => b.classList.toggle('is-active', b === btn));
     });
