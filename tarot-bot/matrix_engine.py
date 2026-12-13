@@ -38,6 +38,25 @@ def parse_birthdate(raw: str) -> tuple[int, int, int, str]:
     return dt.day, dt.month, dt.year, dt.strftime("%d.%m.%Y")
 
 
+def parse_birthtime(raw: str | None) -> tuple[int, int, str] | None:
+    """Валидирует необязательное время рождения в форматах HH:MM или HHMM."""
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    norm = s.replace(".", ":").replace("-", ":")
+    if len(norm) == 4 and norm.isdigit():
+        norm = f"{norm[:2]}:{norm[2:]}"
+    if ":" not in norm:
+        raise ValueError("Укажите время рождения в формате ЧЧ:ММ (например, 14:30) или оставьте поле пустым.")
+    parts = norm.split(":")
+    if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+        raise ValueError("Укажите время рождения в формате ЧЧ:ММ (например, 14:30).")
+    hh, mm = int(parts[0]), int(parts[1])
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        raise ValueError("Часы должны быть от 00 до 23, а минуты от 00 до 59.")
+    return hh, mm, f"{hh:02d}:{mm:02d}"
+
+
 MATRIX_ARCANA_22: dict[int, dict] = {
     1: {
         "numeral": "I", "name": "Маг", "emoji": "🪄", "img": "./assets/cards/m01.webp",
@@ -262,12 +281,13 @@ MATRIX_ARCANA_22: dict[int, dict] = {
 }
 
 
-def calculate_matrix(birthdate_raw: str, person_name: str = "") -> dict:
-    """Полный расчёт Октаграммы Матрицы Судьбы по 22 Старшим Арканам."""
+def calculate_matrix(birthdate_raw: str, person_name: str = "", birthtime_raw: str | None = None) -> dict:
+    """Полный расчёт Октаграммы Матрицы Судьбы (22 Аркана), Карты здоровья (7 чакр), 26 хвостов и хронального профиля."""
     day, month, year, formatted_date = parse_birthdate(birthdate_raw)
+    parsed_time = parse_birthtime(birthtime_raw)
     clean_name = " ".join(str(person_name or "").split())[:60]
 
-    # Базовый личный квадрат
+    # Базовый личный квадрат (метод Натальи Ладини)
     a = reduce22(day)
     b = reduce22(month)
     c = reduce22(sum(int(d) for d in str(year)))
@@ -281,9 +301,14 @@ def calculate_matrix(birthdate_raw: str, person_name: str = "") -> dict:
     i = reduce22(a + d)
     lineage_power = reduce22(f + g + h + i)
 
-    # Ключевые внутренние узлы
+    # Ключевые внутренние узлы осей и чакр
+    a1 = reduce22(a + e)
+    a2 = reduce22(a + a1)
+    a3 = reduce22(a1 + e)
+
     b1 = reduce22(b + e)
     b2 = reduce22(b + b1)
+    b3 = reduce22(b1 + e)
 
     d1 = reduce22(d + e)
     d2 = reduce22(d + d1)
@@ -356,6 +381,144 @@ def calculate_matrix(birthdate_raw: str, person_name: str = "") -> dict:
     money_triple = [money_key, c1, c]
     love_triple = [d1, love_key, l1]
 
+    # Справочник классических кармических хвостов Ладини
+    k_prog_map = {
+        (3, 13, 10): ("Прошлые страхи и перезапуск жизни", "В прошлом вы сталкивались с риском или страхом перемен; сейчас важно смело обновлять жизнь и ценить каждый этап."),
+        (3, 16, 13): ("Духовное преображение", "Резкая смена устоев учит не привязываться к временным опорам и строить внутреннюю стойкость заново."),
+        (3, 19, 16): ("Нерождённый потенциал и гордыня", "Важно исцелять обиды из прошлого, бережно относиться к семье и превращать власть в искреннюю заботу."),
+        (3, 22, 19): ("Освобождение от страхов и ограничений", "Главная задача — поверить в свою внутреннюю свободу, отпустить обиды и позволить себе радость жизни."),
+        (3, 7, 22): ("Несвободная душа", "Привычка сдерживать себя ради чужих правил мешает росту. Разрешите себе смело проявляться и идти своим курсом."),
+        (6, 8, 20): ("Исцеление родового сценария", "В отношениях с близкими важно не копить обиды, уважать закон совести и объединять семью через принятие."),
+        (6, 14, 8): ("Баланс чувств и влияния", "Учитесь управлять без эмоционального давления и крайностей, уважая границы и достоинство партнёра."),
+        (6, 20, 14): ("Выход из жертвенности", "Хватит ставить чужие желания выше собственных — здоровая любовь к людям начинается с уважения к себе."),
+        (9, 12, 3): ("Выход из одиночества и отторжения", "Урок раскрытия тепла и притягательности: учитесь принимать заботу без страха вновь остаться непонятым."),
+        (9, 15, 6): ("Мир страстей и выбора сердца", "Важно сохранять верность истинным чувствам и не подменять близость иллюзиями, искушениями или расчётом."),
+        (9, 18, 9): ("Мастер в тишине и доверии", "Ваши знания и глубина даны не для уединения в страхах — смелее делитесь опытом с миром без сомнений в себе."),
+        (12, 16, 4): ("Мягкое лидерство вместо жёсткого контроля", "Учитесь руководить и защищать близких через уважение и гибкость, а не через давление и диктат."),
+        (12, 19, 7): ("Воин созидания", "Сильный бойцовский заряд нужно направлять в масштабные мирные проекты, а не в конфликты и борьбу за правоту."),
+        (15, 5, 8): ("Честность в семье и договоре", "Нарушение доверия или семейные споры исцеляются строгой честностью, верностью слову и прозрачными правилами."),
+        (15, 8, 11): ("Укрощение силы", "Колоссальная физическая и волевая энергия должна служить защите и созиданию, а не вспышкам гнева."),
+        (15, 20, 5): ("Бунтарь рода", "Бунт против традиций семьи сменяется зрелой силой, когда вы принимаете корни и строите собственный путь без войны."),
+        (18, 6, 15): ("Тёмный маг и искушения", "Высокий магнетизм и чутьё следует использовать экологично — для роста людей, а не для манипуляций."),
+        (18, 9, 9): ("Отшельник и тайна", "Откажитесь от привычки закрываться в обиде и тревогах — выходите к людям со своим уникальным мастерством."),
+        (21, 4, 10): ("Освобождение масштаба", "Выход из состояния «я подчиняюсь рамкам» в доверие миру, глобальное мышление и собственный свободный поток."),
+        (21, 7, 13): ("Миротворец перемен", "Смело проводите обновления в делах, оставляя позади конфликтность и направляя энергию на созидание."),
+        (21, 10, 7): ("Воин веры", "Принимайте разные взгляды людей без попыток доказать единственную правоту — сила в дипломатичном движении вперёд."),
+        (21, 10, 16): ("Мудрость без догм", "Избегайте жёсткого фанатизма и поучений: настоящая духовная зрелость гибкая, живая и открытая новому."),
+        (6, 17, 11): ("Непризнанный талант и гордыня", "Не занижайте себя и не превозноситесь над другими — смело предъявляйте свой яркий талант через труд."),
+        (18, 3, 12): ("Забота о теле и границах", "Перестаньте приносить своё здоровье в жертву чужим ожиданиям; выбирайте гармонию, уважение и заботу о себе."),
+        (4, 22, 18): ("Свобода от чужого авторитета", "Преодоление страха перед сильными фигурами и правилами открывает лёгкость, уверенность и собственный вектор."),
+        (6, 5, 19): ("Мудрость на равных", "Уходите от роли строгого судьи к живому тёплому лидерству, где знанием делятся искренне и без гордыни."),
+    }
+    k_tuple = tuple(karma_triple)
+    k_code = f"{d1}–{d2}–{d}"
+    if k_tuple in k_prog_map:
+        kp_title, kp_desc = k_prog_map[k_tuple]
+        k_named = True
+    else:
+        kp_title = f"Кармическая программа {k_code}"
+        kp_desc = (
+            f"Тройной узел {k_code} соединяет прошлый опыт {d1} Аркана «{MATRIX_ARCANA_22[d1]['name']}» и "
+            f"{d2} Аркана «{MATRIX_ARCANA_22[d2]['name']}» с вашим главным жизненным экзаменом — "
+            f"{d} Арканом «{nodes['d']['name']}»."
+        )
+        k_named = False
+    karmic_program = {
+        "code": k_code,
+        "named": k_named,
+        "title": kp_title,
+        "description": kp_desc,
+        "task": nodes["d"]["karma"],
+    }
+
+    # Карта здоровья (7 чакр Натальи Ладини: Физика, Энергия, Эмоция)
+    chakra_defs = [
+        ("sahasrara", "Сахасрара", "Смысл и связь с космосом", "#c084fc", a, b),
+        ("ajna", "Аджна", "Мышление и интуиция", "#818cf8", a2, b2),
+        ("vishuddha", "Вишудха", "Голос и самовыражение", "#38bdf8", a1, b1),
+        ("anahata", "Анахата", "Сердце и принятие", "#34d399", a3, b3),
+        ("manipura", "Манипура", "Воля, деньги и статус", "#fbbf24", e, e),
+        ("svadhisthana", "Свадхистана", "Радость, союз и поток", "#fb923c", c1, d1),
+        ("muladhara", "Муладхара", "Тело, опора и финансы", "#f43f5e", c, d),
+    ]
+    chakras = []
+    phy_sum = eng_sum = emo_sum = 0
+    for c_key, c_name, c_zone, c_col, phy, eng in chakra_defs:
+        emo = reduce22(phy + eng)
+        phy_sum += phy
+        eng_sum += eng
+        emo_sum += emo
+        emo_arc = MATRIX_ARCANA_22[emo]
+        chakras.append({
+            "key": c_key,
+            "name": c_name,
+            "zone": c_zone,
+            "color": c_col,
+            "physics": phy,
+            "energy": eng,
+            "emotion": emo,
+            "focusTip": f"{emo} Аркан «{emo_arc['name']}»: {emo_arc['advice']}",
+        })
+    chakra_totals = {
+        "physics": reduce22(phy_sum),
+        "energy": reduce22(eng_sum),
+        "emotion": reduce22(emo_sum),
+    }
+
+    # Хрональный слой по времени рождения (необязательно)
+    if parsed_time is not None:
+        hh, mm, formatted_time = parsed_time
+        hour_num = reduce22(hh)
+        min_sum = sum(int(ch) for ch in f"{mm:02d}")
+        moment_num = reduce22(e + hour_num + min_sum)
+        if 0 <= hh <= 4:
+            win_label = "Ночная глубина (00:00–04:59)"
+            win_desc = "Сильная природная интуиция, проницательность и тяга к глубинной сути вещей. Берегите качественный сон для ясности решений."
+        elif 5 <= hh <= 8:
+            win_label = "Рассветный старт (05:00–08:59)"
+            win_desc = "Быстрый чистый старт, свежесть мышления и высокая способность задавать темп новым делам раньше остальных."
+        elif 9 <= hh <= 11:
+            win_label = "Утренний подъём (09:00–11:59)"
+            win_desc = "Энергия роста, публичного влияния и открытости миру: идеи легче находят отклик и нужных людей."
+        elif 12 <= hh <= 16:
+            win_label = "Дневной зенит (12:00–16:59)"
+            win_desc = "Пик социальной видимости, личной воли и материальной хватки: ваши действия быстро дают осязаемый результат."
+        elif 17 <= hh <= 20:
+            win_label = "Вечерний баланс (17:00–20:59)"
+            win_desc = "Дипломатия, чувство стиля и искусство договорённостей: основные прорывы приходят через союзы и точную коммуникацию."
+        else:
+            win_label = "Поздние сумерки (21:00–23:59)"
+            win_desc = "Нестандартный стратегический взгляд и магнетизм: вы замечаете скрытые течения и сильные ходы там, где другие спешат."
+
+        hour_arc = _pack(hour_num, "Хрональный Аркан часа рождения")
+        moment_arc = _pack(moment_num, "Ключ Точного Момента (время + центр E)")
+        time_profile = {
+            "provided": True,
+            "formatted": formatted_time,
+            "windowLabel": win_label,
+            "windowDesc": win_desc,
+            "hourArcana": hour_arc,
+            "momentKey": moment_arc,
+            "methodNote": (
+                f"Базовая Октаграмма (22 Аркана) построена строго по дате {formatted_date}, а время {formatted_time} "
+                f"добавило тонкий хрональный резонанс: {hour_num} Аркан «{hour_arc['name']}» в суточном окне «{win_label}» "
+                f"и Ключ Момента {moment_num} «{moment_arc['name']}»."
+            ),
+        }
+    else:
+        time_profile = {
+            "provided": False,
+            "formatted": "",
+            "windowLabel": "Точный календарный расчёт (метод Натальи Ладини)",
+            "windowDesc": "В классической Матрице Судьбы базовые узлы, каналы денег/любви и 7 чакр рассчитываются точно по дате рождения и не требуют часа.",
+            "hourArcana": None,
+            "momentKey": None,
+            "methodNote": (
+                "Время рождения не указано — выполнен полный календарный расчёт по дате. "
+                "Если вы знаете час и минуту рождения, укажите их выше для расчёта Хронального Аркана часа и суточного биоритма."
+            ),
+        }
+
     core_summary = (
         f"Внешне вас считывают через {a} Аркан «{nodes['a']['name']}», а главный внутренний ресурс даёт "
         f"{e} Аркан «{nodes['e']['name']}». Финансовый поток раскрывает {c1} Аркан «{nodes['c1']['name']}», "
@@ -369,6 +532,7 @@ def calculate_matrix(birthdate_raw: str, person_name: str = "") -> dict:
 
     return {
         "birthdate": formatted_date,
+        "birthtime": time_profile["formatted"],
         "name": clean_name,
         "numbers": {
             "a": a, "b": b, "c": c, "d": d, "e": e,
@@ -382,6 +546,10 @@ def calculate_matrix(birthdate_raw: str, person_name: str = "") -> dict:
         },
         "nodes": nodes,
         "destinies": destinies,
+        "karmicProgram": karmic_program,
+        "chakras": chakras,
+        "chakraTotals": chakra_totals,
+        "timeProfile": time_profile,
         "synthesis": {
             "headline": f"Код судьбы {a} · {e} · {c}",
             "coreSummary": core_summary,
@@ -446,6 +614,33 @@ def redact_matrix_for_free(matrix_data: dict) -> dict:
                 "paywallRedacted": True,
             }
     out["destinies"] = clean_dest
+
+    kp = dict(matrix_data.get("karmicProgram") or {})
+    if kp:
+        kp["description"] = "🔒 Подробная расшифровка кармического хвоста и шаги проработки открываются в PRO."
+        kp["task"] = "Откройте PRO (10 дней · 99 ₽), чтобы увидеть кармическую задачу целиком."
+        kp["paywallRedacted"] = True
+        out["karmicProgram"] = kp
+
+    tp = dict(matrix_data.get("timeProfile") or {})
+    if tp and tp.get("provided") and isinstance(tp.get("momentKey"), dict):
+        mk = dict(tp["momentKey"])
+        mk["archetype"] = "🔒 Ключ Точного Момента и синтез с центром матрицы открываются в PRO."
+        mk["plus"] = "🔒 Доступно с подпиской PRO."
+        mk["minus"] = "🔒 Доступно с подпиской PRO."
+        mk["advice"] = "Откройте PRO (10 дней · 99 ₽), чтобы разблокировать полный хрональный синтез."
+        mk["paywallRedacted"] = True
+        tp["momentKey"] = mk
+        out["timeProfile"] = tp
+
+    clean_chakras = []
+    for row in (matrix_data.get("chakras") or []):
+        r_copy = dict(row)
+        if r_copy.get("key") not in ("anahata", "manipura"):
+            r_copy["focusTip"] = "🔒 Разбор психосоматики и рекомендации по этой чакре доступны в PRO."
+            r_copy["paywallRedacted"] = True
+        clean_chakras.append(r_copy)
+    out["chakras"] = clean_chakras
     return out
 
 
@@ -457,15 +652,31 @@ async def ai_synthesize_matrix_async(matrix_data: dict) -> str:
     e_node = nodes.get("e", {})
     c1_node = nodes.get("c1", {})
     l1_node = nodes.get("l1", {})
-    d_node = nodes.get("d", {})
     dest = (matrix_data.get("destinies") or {}).get("personal", {})
+    tp = matrix_data.get("timeProfile") or {}
+    kp = matrix_data.get("karmicProgram") or {}
+
+    time_clause = ""
+    if tp.get("provided") and isinstance(tp.get("hourArcana"), dict):
+        ha = tp["hourArcana"]
+        mk = tp.get("momentKey") or {}
+        time_clause = (
+            f" Время рождения {tp.get('formatted')} усиливает матрицу через {ha.get('num')} Аркан «{ha.get('name')}» "
+            f"в ритме «{tp.get('windowLabel')}» (Ключ Момента: {mk.get('num')} Аркан «{mk.get('name')}»)."
+        )
 
     fallback = (
         f"Ваша матрица строится на связке {nums.get('a')} Аркана «{a_node.get('name')}» и {nums.get('e')} Аркана «{e_node.get('name')}». "
         f"Внешне вы проявляетесь через {a_node.get('name')}: {a_node.get('archetype', '')} "
-        f"Внутренний ресурс даёт {e_node.get('name')}: {e_node.get('archetype', '')} "
+        f"Внутренний ресурс даёт {e_node.get('name')}: {e_node.get('archetype', '')}{time_clause} "
         f"Главный финансовый рычаг — {nums.get('c1')} Аркан «{c1_node.get('name')}», точка баланса с партнёром — {nums.get('l1')} Аркан «{l1_node.get('name')}». "
         f"Практический шаг сейчас: {e_node.get('advice', '')}"
+    )
+
+    time_prompt_line = (
+        f"Время рождения: {tp.get('formatted')} ({tp.get('windowLabel')}, Аркан часа: {tp.get('hourArcana', {}).get('num')}). "
+        if tp.get("provided")
+        else "Время рождения: не указано (чистый расчёт по дате). "
     )
 
     sys_prompt = (
@@ -475,12 +686,13 @@ async def ai_synthesize_matrix_async(matrix_data: dict) -> str:
     )
     user_prompt = (
         f"Дата рождения: {matrix_data.get('birthdate')}. "
+        f"{time_prompt_line}"
         f"Вход (A): {nums.get('a')} {a_node.get('name')}. "
         f"Центр (E): {nums.get('e')} {e_node.get('name')}. "
         f"Талант (B): {nums.get('b')}. "
         f"Деньги (C1/C): {nums.get('c1')}/{nums.get('c')}. "
         f"Любовь (L1): {nums.get('l1')}. "
-        f"Кармический хвост (D1-D2-D): {nums.get('karmaTriple')}. "
+        f"Кармический хвост: {kp.get('code', nums.get('karmaTriple'))} ({kp.get('title', '')}). "
         f"Личное предназначение: {dest.get('num')} {dest.get('name')}."
     )
 

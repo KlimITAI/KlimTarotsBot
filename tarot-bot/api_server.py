@@ -162,7 +162,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v72",
+        "version": "v73",
     })
 
 
@@ -877,9 +877,10 @@ async def handle_matrix_calculate(request: web.Request) -> web.Response:
     body = await request.json() if request.can_read_body else {}
 
     birthdate = str(body.get("birthdate") or "").strip()[:24]
+    birthtime = str(body.get("birthtime") or "").strip()[:10]
     person_name = str(body.get("name") or "").strip()[:40]
     try:
-        result = matrix_engine.calculate_matrix(birthdate, person_name=person_name)
+        result = matrix_engine.calculate_matrix(birthdate, person_name=person_name, birthtime_raw=birthtime)
     except ValueError as exc:
         return web.json_response({"status": "error", "message": str(exc)}, status=400)
 
@@ -944,6 +945,7 @@ async def handle_matrix_calculate(request: web.Request) -> web.Response:
         nodes = payload_out["nodes"]
         nums = payload_out["numbers"]
         label_name = f" ({payload_out['name']})" if payload_out.get("name") else ""
+        bt_label = f" {payload_out['birthtime']}" if payload_out.get("birthtime") else ""
         matrix_cards = [
             {
                 "name": f"{nodes['a']['num']} · {nodes['a']['name']}",
@@ -981,7 +983,7 @@ async def handle_matrix_calculate(request: web.Request) -> web.Response:
                 "blindSpot": nodes["d"]["karma"],
                 "keyAdvice": payload_out["synthesis"]["keyAction"],
             },
-            question=f"Дата рождения: {payload_out['birthdate']} · Код {nums['a']}·{nums['e']}·{nums['c']}",
+            question=f"Дата: {payload_out['birthdate']}{bt_label} · Код {nums['a']}·{nums['e']}·{nums['c']}",
             source="webapp",
         )
         payload_out["readingId"] = reading_id
@@ -990,12 +992,12 @@ async def handle_matrix_calculate(request: web.Request) -> web.Response:
             user["username"],
             user["first_name"],
             "Матрица Судьбы",
-            f"Расчёт {payload_out['birthdate']}{label_name} (код {nums['a']}·{nums['e']}·{nums['c']})",
+            f"Расчёт {payload_out['birthdate']}{bt_label}{label_name} (код {nums['a']}·{nums['e']}·{nums['c']})",
         )
         database.log_funnel_step(
             uid,
             "matrix_calculated",
-            detail=f"{nums['a']}-{nums['e']}-{nums['c']}",
+            detail=f"{nums['a']}-{nums['e']}-{nums['c']}" + (f"@{payload_out['birthtime']}" if payload_out.get("birthtime") else ""),
             username=user.get("username", ""),
             first_name=user.get("first_name", ""),
         )

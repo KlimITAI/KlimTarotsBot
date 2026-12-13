@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=72';
+import * as api from './api-client.js?v=73';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -8120,6 +8120,42 @@ function formatMatrixDateTyping(val) {
   return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
 }
 
+function formatMatrixTimeTyping(val) {
+  const cleaned = String(val || '').trim();
+  if (/^\d{2}:\d{2}(:\d{2})?$/.test(cleaned)) return cleaned.slice(0, 5);
+  const digits = cleaned.replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+}
+
+function updateMatrixFormBadges() {
+  const dVal = String(document.getElementById('matrix-birthdate-input')?.value || '').trim();
+  const tVal = String(document.getElementById('matrix-birthtime-input')?.value || '').trim();
+  const prettyEl = document.getElementById('matrix-date-pretty');
+  const precPill = document.getElementById('matrix-precision-pill');
+  const clearBtn = document.getElementById('btn-clear-birthtime');
+  const timePickerLabel = document.getElementById('matrix-time-picker-label');
+
+  if (prettyEl) {
+    const mMatch = dVal.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (mMatch) {
+      const months = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+      const mo = months[Math.max(0, Math.min(11, Number(mMatch[2]) - 1))] || mMatch[2];
+      prettyEl.textContent = `${Number(mMatch[1])} ${mo} ${mMatch[3]}`;
+    } else {
+      prettyEl.textContent = 'Обязательно';
+    }
+  }
+
+  const hasValidTime = /^\d{2}:\d{2}$/.test(tVal);
+  if (precPill) {
+    precPill.classList.toggle('is-exact', hasValidTime);
+    precPill.textContent = hasValidTime ? 'Дата + время ✦' : 'Только дата';
+  }
+  if (clearBtn) clearBtn.classList.toggle('hidden', !tVal);
+  if (timePickerLabel) timePickerLabel.classList.toggle('hidden', Boolean(tVal));
+}
+
 function getSavedMatrixDates() {
   try {
     const parsed = JSON.parse(localStorage.getItem('klim_tarot_matrix_saved') || '[]');
@@ -8129,11 +8165,12 @@ function getSavedMatrixDates() {
   }
 }
 
-function saveMatrixPreset(birthdate, name) {
+function saveMatrixPreset(birthdate, name, birthtime = '') {
   if (!birthdate) return;
   const cleanName = String(name || '').trim().slice(0, 32);
-  const existing = getSavedMatrixDates().filter((x) => x.birthdate !== birthdate);
-  const next = [{ birthdate, name: cleanName }, ...existing].slice(0, 3);
+  const cleanTime = String(birthtime || '').trim().slice(0, 5);
+  const existing = getSavedMatrixDates().filter((x) => !(x.birthdate === birthdate && (x.birthtime || '') === cleanTime));
+  const next = [{ birthdate, name: cleanName, birthtime: cleanTime }, ...existing].slice(0, 3);
   try {
     localStorage.setItem('klim_tarot_matrix_saved', JSON.stringify(next));
   } catch (_) {}
@@ -8151,8 +8188,11 @@ function renderMatrixSavedPresets() {
   wrap.classList.remove('hidden');
   wrap.innerHTML = list
     .map((item) => {
-      const label = item.name ? `${escapeHtml(item.name)} · ${escapeHtml(item.birthdate)}` : escapeHtml(item.birthdate);
-      return `<button type="button" class="matrix-preset-chip" data-preset-date="${escapeHtml(item.birthdate)}" data-preset-name="${escapeHtml(item.name || '')}">${label}</button>`;
+      const parts = [];
+      if (item.name) parts.push(escapeHtml(item.name));
+      parts.push(escapeHtml(item.birthdate));
+      if (item.birthtime) parts.push(escapeHtml(item.birthtime));
+      return `<button type="button" class="matrix-preset-chip" data-preset-date="${escapeHtml(item.birthdate)}" data-preset-time="${escapeHtml(item.birthtime || '')}" data-preset-name="${escapeHtml(item.name || '')}">${parts.join(' · ')}</button>`;
     })
     .join('');
   wrap.querySelectorAll('.matrix-preset-chip').forEach((chip) => {
@@ -8160,9 +8200,12 @@ function renderMatrixSavedPresets() {
       sound.playTap();
       haptic('light');
       const dIn = document.getElementById('matrix-birthdate-input');
+      const tIn = document.getElementById('matrix-birthtime-input');
       const nIn = document.getElementById('matrix-name-input');
       if (dIn) dIn.value = chip.dataset.presetDate || '';
-      if (nIn && chip.dataset.presetName) nIn.value = chip.dataset.presetName;
+      if (tIn) tIn.value = chip.dataset.presetTime || '';
+      if (nIn) nIn.value = chip.dataset.presetName || '';
+      updateMatrixFormBadges();
     });
   });
 }
@@ -8413,6 +8456,34 @@ function renderMatrixSections(res) {
   const locked = Boolean(res.paywallLocked) || !hasProAccess();
 
   if (tab === 'core') {
+    const tp = res.timeProfile || {};
+    const timeCardHtml = tp.provided && tp.hourArcana
+      ? `
+        <div class="matrix-zone-card">
+          <div class="matrix-zone-title">
+            <span>🕰 Время рождения (${escapeHtml(tp.formatted)})</span>
+            <span class="matrix-zone-num">${tp.hourArcana.num} ${escapeHtml(tp.hourArcana.name)}</span>
+          </div>
+          <p class="matrix-core-lead"><strong>${escapeHtml(tp.windowLabel || '')}:</strong> ${escapeHtml(tp.windowDesc || '')}</p>
+          ${renderMatrixSpoilerBlock(
+            '⌚ Аркан часа и Ключ Точного Момента',
+            tp.momentKey?.paywallRedacted
+              ? `<p style="margin:0 0 8px;"><strong>Хрональный Аркан часа (${tp.hourArcana.num} ${escapeHtml(tp.hourArcana.name)}):</strong> ${escapeHtml(tp.hourArcana.archetype)}</p>${renderMatrixProLock('Глубокий Ключ Точного Момента (синтез минуты рождения с Центром E) открывается с PRO.', 'Открыть Ключ Момента в PRO')}`
+              : `<p style="margin:0 0 6px;"><strong>Аркан часа (${tp.hourArcana.num} ${escapeHtml(tp.hourArcana.name)}):</strong> ${escapeHtml(tp.hourArcana.archetype)}</p><p style="margin:0 0 6px;"><strong>Ключ Момента (${tp.momentKey?.num || ''} ${escapeHtml(tp.momentKey?.name || '')}):</strong> ${escapeHtml(tp.momentKey?.archetype || '')}</p><p style="margin:0;"><strong>Совет по ритму:</strong> ${escapeHtml(tp.momentKey?.advice || tp.hourArcana.advice)}</p>`
+          )}
+        </div>
+      `
+      : `
+        <div class="matrix-zone-card">
+          <div class="matrix-zone-title">
+            <span>🕰 Время рождения</span>
+            <span class="matrix-zone-num">Без часа</span>
+          </div>
+          <p class="matrix-core-lead">${escapeHtml(tp.methodNote || 'Расчёт выполнен точно по дате рождения (метод Натальи Ладини).')}</p>
+          <button type="button" class="matrix-time-pill-btn" data-matrix-focus-time>⏱ Указать время рождения (по желанию)</button>
+        </div>
+      `;
+
     body.innerHTML = `
       <div class="matrix-zone-card">
         <div class="matrix-zone-title">
@@ -8436,10 +8507,11 @@ function renderMatrixSections(res) {
           `<p style="margin:0 0 6px;"><strong>В плюсе:</strong> ${escapeHtml(n.e.plus)}</p><p style="margin:0 0 6px;"><strong>Зона слива:</strong> ${escapeHtml(n.e.minus)}</p><p style="margin:0;"><strong>Действие:</strong> ${escapeHtml(n.e.advice)}</p>`
         )}
       </div>
+      ${timeCardHtml}
       ${
         locked
           ? renderMatrixProLock(
-              'Денежный канал, идеальный партнёр, кармический хвост и персональный AI-синтез Оракула закрыты в Free-версии.',
+              'Денежный канал, идеальный партнёр, кармический хвост, 7 чакр и AI-синтез Оракула закрыты в Free-версии.',
               'Открыть всю Матрицу Судьбы · 99 ₽'
             )
           : ''
@@ -8490,6 +8562,7 @@ function renderMatrixSections(res) {
   } else if (tab === 'love') {
     const lTriple = (nums.loveTriple || []).join(' · ');
     const kTriple = (nums.karmaTriple || []).join(' · ');
+    const kp = res.karmicProgram || {};
     body.innerHTML = `
       <div class="matrix-zone-card">
         <div class="matrix-zone-title">
@@ -8510,17 +8583,17 @@ function renderMatrixSections(res) {
       </div>
       <div class="matrix-zone-card">
         <div class="matrix-zone-title">
-          <span>⛓ Кармический хвост</span>
-          <span class="matrix-zone-num">${escapeHtml(kTriple)}</span>
+          <span>⛓ ${escapeHtml(kp.title || 'Кармический хвост')}</span>
+          <span class="matrix-zone-num">${escapeHtml(kp.code || kTriple)}</span>
         </div>
         ${
           locked
-            ? renderMatrixProLock(`Главный кармический узел ${kTriple}: повторяющиеся уроки и точная точка выхода из минуса.`, 'Открыть Кармический хвост в PRO')
+            ? renderMatrixProLock(`Кармический код ${kp.code || kTriple}: повторяющиеся уроки и точная точка выхода из минуса.`, 'Открыть Кармический хвост в PRO')
             : `
-              <p class="matrix-core-lead">${escapeHtml(n.d.karma)}</p>
+              <p class="matrix-core-lead">${escapeHtml(kp.description || n.d.karma)}</p>
               ${renderMatrixSpoilerBlock(
                 '🕯 Как проработать кармический урок',
-                `<p style="margin:0 0 6px;"><strong>Главный экзамен (${n.d.num}):</strong> ${escapeHtml(n.d.minus)}</p><p style="margin:0;"><strong>Переход в плюс:</strong> ${escapeHtml(n.d.advice)}</p>`
+                `<p style="margin:0 0 6px;"><strong>Главная задача (${n.d.num} ${escapeHtml(n.d.name)}):</strong> ${escapeHtml(n.d.karma)}</p><p style="margin:0 0 6px;"><strong>Минус:</strong> ${escapeHtml(n.d.minus)}</p><p style="margin:0;"><strong>Переход в плюс:</strong> ${escapeHtml(n.d.advice)}</p>`
               )}
             `
         }
@@ -8530,6 +8603,29 @@ function renderMatrixSections(res) {
     const pers = dest.personal || {};
     const soc = dest.social || {};
     const spir = dest.spiritual || {};
+    const chakras = Array.isArray(res.chakras) ? res.chakras : [];
+    const cTot = res.chakraTotals || {};
+    const chakraRowsHtml = chakras
+      .map((ch) => {
+        const tipBlock = ch.paywallRedacted
+          ? renderMatrixProLock(ch.focusTip || 'Совет по психосоматике этой чакры доступен в PRO.', 'Открыть в PRO')
+          : `<p style="margin:0;">${escapeHtml(ch.focusTip || '')}</p>`;
+        return `
+          <div class="matrix-chakra-item">
+            <div class="matrix-chakra-top">
+              <span class="matrix-chakra-name"><span class="matrix-chakra-dot" style="background:${escapeHtml(ch.color || '#c084fc')};"></span>${escapeHtml(ch.name)}</span>
+              <span class="matrix-chakra-nums">Ф:${ch.physics} · Э:${ch.energy} · И:${ch.emotion}${ch.paywallRedacted ? ' 🔒' : ''}</span>
+            </div>
+            <div class="matrix-chakra-zone">${escapeHtml(ch.zone)}</div>
+            ${renderMatrixSpoilerBlock(
+              ch.paywallRedacted ? '🔒 Расшифровка энергии чакры' : '✨ Рекомендация и баланс',
+              tipBlock
+            )}
+          </div>
+        `;
+      })
+      .join('');
+
     body.innerHTML = `
       <div class="matrix-zone-card">
         <div class="matrix-zone-title">
@@ -8562,10 +8658,33 @@ function renderMatrixSections(res) {
             `
         }
       </div>
+      ${
+        chakras.length
+          ? `
+            <div class="matrix-zone-card">
+              <div class="matrix-zone-title">
+                <span>🌈 Карта здоровья · 7 Чакр</span>
+                <span class="matrix-zone-num">Итог ${cTot.physics || 0}·${cTot.energy || 0}·${cTot.emotion || 0}</span>
+              </div>
+              <p class="matrix-core-lead">Физика (тело), Энергия (потенциал) и Эмоциональный итог по диагоналям матрицы.</p>
+              <div class="matrix-chakra-list">${chakraRowsHtml}</div>
+            </div>
+          `
+          : ''
+      }
     `;
   }
 
   bindMatrixSpoilers(body);
+  body.querySelectorAll('[data-matrix-focus-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      haptic('light');
+      sound.playTap();
+      const tInput = document.getElementById('matrix-birthtime-input');
+      tInput?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => tInput?.focus(), 250);
+    });
+  });
 }
 
 function renderMatrixResult(res) {
@@ -8585,10 +8704,12 @@ function renderMatrixResult(res) {
     { key: 'd', label: `D · Карма ${nums.d}` },
   ];
 
+  const dateBadgeText = `${res.name ? `${res.name} · ` : ''}${res.birthdate}${res.birthtime ? ` · ${res.birthtime}` : ''}`;
+
   sumEl.innerHTML = `
     <div class="matrix-summary-top">
       <div class="matrix-code-headline">${escapeHtml(syn.headline || `Код ${nums.a} · ${nums.e} · ${nums.c}`)}</div>
-      <span class="matrix-date-badge">${res.name ? `${escapeHtml(res.name)} · ` : ''}${escapeHtml(res.birthdate)}</span>
+      <span class="matrix-date-badge">${escapeHtml(dateBadgeText)}</span>
     </div>
     <p class="matrix-core-lead">${escapeHtml(syn.coreSummary || '')}</p>
     <div class="matrix-pill-metrics">
@@ -8622,14 +8743,23 @@ function renderMatrixResult(res) {
 async function runMatrixCalculation() {
   const btn = document.getElementById('btn-calc-matrix');
   const dateInput = document.getElementById('matrix-birthdate-input');
+  const timeInput = document.getElementById('matrix-birthtime-input');
   const nameInput = document.getElementById('matrix-name-input');
   const rawDate = String(dateInput?.value || '').trim();
+  const rawTime = String(timeInput?.value || '').trim();
   const cleanName = String(nameInput?.value || '').trim();
 
   if (!/^\d{2}\.\d{2}\.\d{4}$/.test(rawDate) && !/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
     haptic('warning');
     showToast('Введите дату рождения в формате ДД.ММ.ГГГГ');
     dateInput?.focus();
+    return;
+  }
+
+  if (rawTime && !/^\d{2}:\d{2}$/.test(rawTime)) {
+    haptic('warning');
+    showToast('Укажите время в формате ЧЧ:ММ (например 14:30) или очистите поле');
+    timeInput?.focus();
     return;
   }
 
@@ -8646,7 +8776,7 @@ async function runMatrixCalculation() {
   if (sumEl) sumEl.innerHTML = '<div class="skeleton-block" style="height:120px;"></div>';
 
   try {
-    const res = await api.apiCalculateMatrix({ birthdate: rawDate, name: cleanName });
+    const res = await api.apiCalculateMatrix({ birthdate: rawDate, birthtime: rawTime, name: cleanName });
     if (res?.dailyMatrix) state.dailyMatrix = res.dailyMatrix;
     state.matrixResult = res;
     state.matrixSelectedNode = 'e';
@@ -8654,7 +8784,7 @@ async function runMatrixCalculation() {
     document.querySelectorAll('#matrix-tabs-row .matrix-tab-pill').forEach((p) => {
       p.classList.toggle('active', p.dataset.mtab === 'core');
     });
-    saveMatrixPreset(res.birthdate, res.name);
+    saveMatrixPreset(res.birthdate, res.name, res.birthtime || rawTime);
     renderMatrixSavedPresets();
     refreshMatrixQuotaUI();
     renderMatrixResult(res);
@@ -8675,7 +8805,7 @@ async function runMatrixCalculation() {
     }
     if (area && !state.matrixResult) area.classList.add('hidden');
     haptic('warning');
-    showToast(err?.data?.message || err?.message || 'Проверьте корректность даты рождения');
+    showToast(err?.data?.message || err?.message || 'Проверьте корректность даты и времени рождения');
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -8684,6 +8814,9 @@ async function runMatrixCalculation() {
 function initMatrixView() {
   const dateText = document.getElementById('matrix-birthdate-input');
   const datePicker = document.getElementById('matrix-date-picker');
+  const timeText = document.getElementById('matrix-birthtime-input');
+  const timePicker = document.getElementById('matrix-time-picker');
+  const clearTimeBtn = document.getElementById('btn-clear-birthtime');
   const calcBtn = document.getElementById('btn-calc-matrix');
   const proBtn = document.getElementById('matrix-quota-pro-btn');
   const tabsRow = document.getElementById('matrix-tabs-row');
@@ -8692,6 +8825,7 @@ function initMatrixView() {
     dateText.addEventListener('input', (e) => {
       const formatted = formatMatrixDateTyping(e.target.value);
       if (e.target.value !== formatted) e.target.value = formatted;
+      updateMatrixFormBadges();
     });
     dateText.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -8706,11 +8840,46 @@ function initMatrixView() {
       const formatted = formatMatrixDateTyping(e.target.value);
       if (formatted) {
         dateText.value = formatted;
+        updateMatrixFormBadges();
         sound.playTap();
         haptic('light');
       }
     });
   }
+
+  if (timeText) {
+    timeText.addEventListener('input', (e) => {
+      const formatted = formatMatrixTimeTyping(e.target.value);
+      if (e.target.value !== formatted) e.target.value = formatted;
+      updateMatrixFormBadges();
+    });
+    timeText.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runMatrixCalculation();
+      }
+    });
+  }
+
+  if (timePicker && timeText) {
+    timePicker.addEventListener('change', (e) => {
+      const formatted = formatMatrixTimeTyping(e.target.value);
+      if (formatted) {
+        timeText.value = formatted;
+        updateMatrixFormBadges();
+        sound.playTap();
+        haptic('light');
+      }
+    });
+  }
+
+  clearTimeBtn?.addEventListener('click', () => {
+    if (timeText) timeText.value = '';
+    if (timePicker) timePicker.value = '';
+    updateMatrixFormBadges();
+    sound.playTap();
+    haptic('light');
+  });
 
   calcBtn?.addEventListener('click', runMatrixCalculation);
   proBtn?.addEventListener('click', () => {
@@ -8733,6 +8902,7 @@ function initMatrixView() {
   });
 
   renderMatrixSavedPresets();
+  updateMatrixFormBadges();
   refreshMatrixQuotaUI();
 }
 

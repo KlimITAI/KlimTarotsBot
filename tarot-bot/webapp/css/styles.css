@@ -9084,23 +9084,73 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
   transform: scale(0.95);
 }
 
-.matrix-form-card {
+.matrix-ritual-card {
+  position: relative;
   padding: 16px;
-  border-radius: 20px;
-  background: rgba(15, 11, 36, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 22px;
+  background: radial-gradient(circle at 85% 0%, rgba(168, 85, 247, 0.16), transparent 55%),
+    linear-gradient(160deg, rgba(24, 16, 54, 0.88), rgba(10, 8, 26, 0.94));
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   margin-bottom: 16px;
+  overflow: hidden;
 }
 
-.matrix-inputs-grid {
+.matrix-ritual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.matrix-ritual-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #fde68a;
+  letter-spacing: 0.25px;
+}
+
+.matrix-ritual-sub {
+  display: block;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.68);
+  margin-top: 1px;
+}
+
+.matrix-precision-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.36);
+  color: #e9d5ff;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.22s ease;
+}
+
+.matrix-precision-pill.is-exact {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(168, 85, 247, 0.24));
+  border-color: rgba(251, 191, 36, 0.58);
+  color: #fef3c7;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.18);
+}
+
+.matrix-field-primary {
+  margin-bottom: 10px;
+}
+
+.matrix-inputs-duo {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
 @media (max-width: 360px) {
-  .matrix-inputs-grid {
+  .matrix-inputs-duo {
     grid-template-columns: 1fr;
   }
 }
@@ -9108,52 +9158,156 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 .matrix-field-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
-.matrix-date-input-wrap {
+.matrix-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.matrix-label-row .field-label {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: #e9d5ff;
+}
+
+.matrix-label-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(203, 213, 225, 0.78);
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.matrix-label-tag.is-required {
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+
+.matrix-ritual-field {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 8px 0 10px;
+  border-radius: 14px;
+  background: rgba(9, 7, 22, 0.78);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.32);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
-.matrix-date-text {
-  width: 100%;
-  padding-right: 36px;
+.matrix-ritual-field:focus-within {
+  border-color: rgba(251, 191, 36, 0.62);
+  background: rgba(14, 10, 32, 0.92);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.14), 0 0 18px rgba(168, 85, 247, 0.2);
 }
 
-.matrix-date-picker-btn {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 26px;
-  height: 26px;
+.matrix-field-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
-  color: #e9d5ff;
-  cursor: pointer;
-  overflow: hidden;
-  background: rgba(168, 85, 247, 0.18);
-  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.24);
+  color: #fbbf24;
+  flex-shrink: 0;
 }
 
-.matrix-date-picker-btn svg {
+.matrix-field-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.matrix-clean-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f8fafc;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+}
+
+.matrix-clean-input::placeholder {
+  color: rgba(148, 163, 184, 0.56);
+  font-weight: 500;
+}
+
+.matrix-picker-action {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  color: #fde68a;
+  cursor: pointer;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.22), rgba(251, 191, 36, 0.16));
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.matrix-picker-action:active {
+  transform: scale(0.92);
+}
+
+.matrix-picker-action svg {
   width: 14px;
   height: 14px;
   pointer-events: none;
 }
 
-.matrix-native-date-overlay {
+.matrix-native-overlay {
   position: absolute;
   inset: 0;
   opacity: 0.01;
   width: 100%;
   height: 100%;
   cursor: pointer;
+  color-scheme: dark;
+}
+
+.matrix-clear-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.matrix-hint-note {
+  margin: 10px 2px 0;
+  font-size: 11px;
+  line-height: 1.42;
+  color: rgba(203, 213, 225, 0.72);
 }
 
 .matrix-presets-row {
@@ -9166,9 +9320,9 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 .matrix-preset-chip {
   padding: 5px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #cbd5e1;
+  background: rgba(168, 85, 247, 0.12);
+  border: 1px solid rgba(168, 85, 247, 0.28);
+  color: #e9d5ff;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -9176,6 +9330,69 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 
 .matrix-preset-chip:active {
   transform: scale(0.95);
+}
+
+.matrix-chakra-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.matrix-chakra-item {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.matrix-chakra-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.matrix-chakra-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.matrix-chakra-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.matrix-chakra-nums {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.matrix-chakra-zone {
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.72);
+  margin-top: 2px;
+}
+
+.matrix-time-pill-btn {
+  margin-top: 10px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(192, 132, 252, 0.42);
+  background: rgba(168, 85, 247, 0.16);
+  color: #e9d5ff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .matrix-result-area {
