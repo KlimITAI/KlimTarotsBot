@@ -60,7 +60,7 @@ from telegram.ext import (
     filters,
 )
 from telegram.constants import ParseMode
-from telegram.error import BadRequest, TelegramError
+from telegram.error import BadRequest, Conflict, TelegramError
 from telegram.request import HTTPXRequest
 
 import payments
@@ -3507,8 +3507,28 @@ async def handle_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE
         logger.warning("Ошибка ответа на inline_query: %s", exc)
 
 
+_RECENT_CONFLICTS: list[float] = []
+
+
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
-    logger.error("Ошибка при обработке update:", exc_info=context.error)
+    err = context.error
+    if isinstance(err, Conflict):
+        now_ts = time.monotonic()
+        _RECENT_CONFLICTS[:] = [t for t in _RECENT_CONFLICTS if now_ts - t <= 45.0]
+        _RECENT_CONFLICTS.append(now_ts)
+        if len(_RECENT_CONFLICTS) <= 3:
+            logger.info(
+                "⏳ Кратковременное переключение polling при деплое (%s/3): %s",
+                len(_RECENT_CONFLICTS),
+                err,
+            )
+        else:
+            logger.warning(
+                "⚠️ Повторяющийся конфликт polling (%s за 45с): вероятно, запущен второй экземпляр bot.py.",
+                len(_RECENT_CONFLICTS),
+            )
+        return
+    logger.error("Ошибка при обработке update:", exc_info=err)
 
 
 # ─────────────────────────────────────────────────────────

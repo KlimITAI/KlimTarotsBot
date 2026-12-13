@@ -15,4 +15,4 @@ services:
       - key: ADMIN_USER_IDS
         value: "7446803539"
       - key: PAYMENTS_ENABLED
-        value: "false"
+        value: "true"
