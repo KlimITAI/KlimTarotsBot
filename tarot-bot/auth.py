@@ -11,11 +11,14 @@
 import hashlib
 import hmac
 import json
+import logging
 import time
 from urllib.parse import parse_qsl
 
 import config
 import database
+
+logger = logging.getLogger(__name__)
 
 
 def sign_webapp_token(uid: int, ts: int | None = None, bot_token: str = "") -> tuple[int, str]:
@@ -124,20 +127,24 @@ def extract_user_from_request(request, bot_token: str = "") -> dict | None:
             u = parsed["user"]
             uid = int(u["id"])
             is_owner = (uid == config.OWNER_TELEGRAM_ID)
-            raw_fname = str(u.get("first_name") or u.get("last_name") or "").strip()
+            ident = database.get_user_identity(uid, config.STATS_DB_PATH)
+            tg_fname = str(u.get("first_name") or "").strip()
+            tg_lname = str(u.get("last_name") or "").strip()
+            tg_uname = str(u.get("username") or "").lstrip("@").strip()
+            logger.debug("[AUTH] auth_init uid=%s source=init_data verified=1", uid)
             return {
                 "id": uid,
-                "username": str(u.get("username") or "")[:64],
-                "first_name": (raw_fname or ("Клим" if is_owner else "Таролог"))[:64],
+                "username": (tg_uname or ident["username"] or ("im_klim" if is_owner else ""))[:64],
+                "first_name": (tg_fname or ident["first_name"] or ("Клим" if is_owner else ""))[:64],
+                "last_name": (tg_lname or ident.get("last_name", ""))[:64],
                 "is_owner": is_owner,
                 "verified": True,
+                "auth_source": "init_data",
             }
-        # Если initData просрочен или пустой, разрешаем падение к подписанному ботом токену (Step 2)
-        bot_auth_probe = request.headers.get("X-Bot-Auth", "").strip()
-        if not bot_auth_probe:
-            return None
+        # Если initData просрочен или повреждён, всегда пробуем Step 2 (X-Bot-Auth / ts+sig) вместо немедленного отказа
+        logger.debug("[AUTH] init_data verify skipped/expired; trying bot_auth fallback")
 
-    # 2) Проверка подписанного ботом токена (поддержка ReplyKeyboard WebApp кнопки)
+    # 2) Проверка подписанного ботом токена (поддержка ReplyKeyboard WebApp кнопки и просроченного initData)
     bot_auth = request.headers.get("X-Bot-Auth", "").strip()
     if bot_auth and bot_auth.count(".") == 2:
         b_uid, b_ts, b_sig = bot_auth.split(".", 2)
@@ -151,24 +158,29 @@ def extract_user_from_request(request, bot_token: str = "") -> dict | None:
         if verified_uid:
             is_owner = (verified_uid == config.OWNER_TELEGRAM_ID)
             ident = database.get_user_identity(verified_uid, config.STATS_DB_PATH)
+            logger.debug("[AUTH] auth_init uid=%s source=bot_auth verified=1", verified_uid)
             return {
                 "id": verified_uid,
-                "username": ident["username"] or ("im_klim" if is_owner else ""),
-                "first_name": ident["first_name"] or ("Клим" if is_owner else "Таролог"),
+                "username": (ident["username"] or ("im_klim" if is_owner else ""))[:64],
+                "first_name": (ident["first_name"] or ("Клим" if is_owner else ""))[:64],
+                "last_name": str(ident.get("last_name") or "")[:64],
                 "is_owner": is_owner,
                 "verified": True,
+                "auth_source": "bot_auth",
             }
 
-    # 3) Только для локальной отладки
+    # 3) Только для локальной отладки (ALLOW_INSECURE_UID=1)
     if config.ALLOW_INSECURE_UID:
         uid_str = request.query.get("uid", "").strip() or request.headers.get("X-Dev-User-Id", "").strip()
         if uid_str.isdigit() and int(uid_str) > 0:
             return {
                 "id": int(uid_str),
                 "username": "",
-                "first_name": "Путник",
+                "first_name": "",
+                "last_name": "",
                 "is_owner": False,
                 "verified": False,
+                "auth_source": "dev_uid",
             }
 
     return None

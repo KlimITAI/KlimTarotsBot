@@ -68,6 +68,7 @@ def init_db(db_path: Path | None = None) -> None:
             for row in conn.execute("PRAGMA table_info(users)").fetchall()
         }
         migrations = {
+            "last_name": "ALTER TABLE users ADD COLUMN last_name TEXT DEFAULT ''",
             "is_banned": "ALTER TABLE users ADD COLUMN is_banned INTEGER DEFAULT 0",
             "notes": "ALTER TABLE users ADD COLUMN notes TEXT DEFAULT ''",
             "shards": "ALTER TABLE users ADD COLUMN shards INTEGER DEFAULT 0",
@@ -246,56 +247,87 @@ def prune_events(keep: int | None = None, db_path: Path | None = None) -> int:
         return 0
 
 
+_USER_PLACEHOLDERS = {"", "без имени", "гость", "таролог", "путник", "user", "@user"}
+
+
+def _clean_user_name(raw: str | None) -> str:
+    val = (raw or "").strip()
+    if val.lower() in _USER_PLACEHOLDERS:
+        return ""
+    return val[:64]
+
+
 def upsert_user(
     user_id: int,
     username: str = "",
     first_name: str = "",
     db_path: Path | None = None,
+    last_name: str = "",
 ) -> None:
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return
+    if uid <= 0:
+        return
+
     now_iso = datetime.now(config.MSK_TZ).isoformat()
-    clean_username = (username or "").lstrip("@").strip()
-    raw_first = (first_name or "").strip()
-    placeholder_names = {"Без имени", "Гость", "Таролог", "Путник"}
-    clean_first_name = "" if raw_first in placeholder_names else raw_first
+    clean_username = (username or "").lstrip("@").strip()[:64]
+    if clean_username.lower() in {"user", "tarot_user", "guest"}:
+        clean_username = ""
+    clean_first = _clean_user_name(first_name)
+    clean_last = _clean_user_name(last_name)
 
     with get_conn(db_path) as conn:
         conn.execute(
             """
-            INSERT INTO users (user_id, username, first_name, first_seen, last_seen, total_events)
-            VALUES (?, ?, ?, ?, ?, 1)
+            INSERT INTO users (user_id, username, first_name, last_name, first_seen, last_seen, total_events)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
             ON CONFLICT(user_id) DO UPDATE SET
                 username = CASE WHEN excluded.username != '' THEN excluded.username ELSE users.username END,
                 first_name = CASE
-                    WHEN excluded.first_name NOT IN ('', 'Без имени', 'Гость', 'Таролог', 'Путник')
+                    WHEN excluded.first_name != '' AND LOWER(excluded.first_name) NOT IN ('без имени', 'гость', 'таролог', 'путник', 'user', '@user')
                     THEN excluded.first_name
+                    WHEN LOWER(COALESCE(users.first_name, '')) IN ('без имени', 'гость', 'таролог', 'путник', 'user', '@user')
+                    THEN ''
                     ELSE users.first_name
+                END,
+                last_name = CASE
+                    WHEN excluded.last_name != ''
+                    THEN excluded.last_name
+                    ELSE COALESCE(users.last_name, '')
                 END,
                 last_seen = excluded.last_seen,
                 total_events = users.total_events + 1
             """,
-            (user_id, clean_username, clean_first_name or "Без имени", now_iso, now_iso),
+            (uid, clean_username, clean_first, clean_last, now_iso, now_iso),
         )
 
 
-def get_user_identity(user_id: int, db_path: Path | None = None) -> dict[str, str]:
-    """Возвращает сохранённые Telegram username и first_name без служебных заглушек."""
-    if not user_id:
-        return {"username": "", "first_name": ""}
+def get_user_identity(user_id: int, db_path: Path | None = None) -> dict[str, str | int]:
+    """Возвращает реальные сохранённые данные профиля Telegram (без заглушек)."""
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return {"id": 0, "username": "", "first_name": "", "last_name": ""}
+    if uid <= 0:
+        return {"id": 0, "username": "", "first_name": "", "last_name": ""}
     try:
         with get_conn(db_path) as conn:
             row = conn.execute(
-                "SELECT username, first_name FROM users WHERE user_id = ?",
-                (user_id,),
+                "SELECT username, first_name, COALESCE(last_name, '') AS last_name FROM users WHERE user_id = ?",
+                (uid,),
             ).fetchone()
         if not row:
-            return {"username": "", "first_name": ""}
-        uname = str(row["username"] or "").lstrip("@").strip()
-        fname = str(row["first_name"] or "").strip()
-        if fname in {"Без имени", "Гость", "Таролог", "Путник"}:
-            fname = ""
-        return {"username": uname[:64], "first_name": fname[:64]}
+            return {"id": uid, "username": "", "first_name": "", "last_name": ""}
+        uname = (str(row["username"] or "").lstrip("@").strip())
+        if uname.lower() in {"user", "tarot_user", "guest"}:
+            uname = ""
+        fname = _clean_user_name(row["first_name"])
+        lname = _clean_user_name(row["last_name"])
+        return {"id": uid, "username": uname[:64], "first_name": fname[:64], "last_name": lname[:64]}
     except Exception:
-        return {"username": "", "first_name": ""}
+        return {"id": uid, "username": "", "first_name": "", "last_name": ""}
 
 
 def log_user_event(
@@ -306,6 +338,10 @@ def log_user_event(
     detail: str = "",
     db_path: Path | None = None,
 ) -> None:
+    try:
+        uid = int(user_id or 0)
+    except (TypeError, ValueError):
+        uid = 0
     now_iso = datetime.now(config.MSK_TZ).isoformat()
     clean_username = (username or "").lstrip("@")
     clean_first_name = first_name or ""
@@ -315,9 +351,10 @@ def log_user_event(
             INSERT INTO events (ts, user_id, username, first_name, action, detail)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (now_iso, user_id, clean_username, clean_first_name, str(action)[:80], str(detail or "")[:200]),
+            (now_iso, uid, clean_username, clean_first_name, str(action)[:80], str(detail or "")[:200]),
         )
-    upsert_user(user_id, clean_username, clean_first_name, db_path)
+    if uid > 0:
+        upsert_user(uid, clean_username, clean_first_name, db_path)
     global _EVENT_INSERTS
     _EVENT_INSERTS += 1
     if _EVENT_INSERTS % 300 == 0:

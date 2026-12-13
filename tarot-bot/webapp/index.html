@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=75" />
+  <link rel="stylesheet" href="./css/styles.css?v=76" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -415,7 +415,7 @@
                 </div>
                 <div class="bento-meta">
                   <span class="bento-title" style="color: #fef08a;">Тарифы подписки</span>
-                  <span class="bento-sub">От 99 ₽ · 10 дней, месяц, полгода, год</span>
+                  <span class="bento-sub">От 99 ₽ · 10 дней, 1, 3, 6 и 12 мес.</span>
                 </div>
               </div>
               <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1039,7 +1039,25 @@
               <button type="button" class="btn-plan-select btn-plan-featured" data-plan="month">Выбрать</button>
             </div>
 
-            <!-- Тариф 3: 6 месяцев -->
+            <!-- Тариф 3: 3 месяца -->
+            <div class="plan-card" data-plan-card="quarter">
+              <div class="plan-card-header">
+                <span class="plan-name">Квартал</span>
+                <span class="plan-tag">3 месяца</span>
+              </div>
+              <div class="plan-price-row">
+                <span class="plan-price-old hidden" data-old-price="quarter"></span>
+                <div class="plan-price" data-price="quarter">790 <span class="plan-currency">₽</span></div>
+              </div>
+              <ul class="plan-features">
+                <li>✓ Все 35 раскладов и своя тема</li>
+                <li>✓ 4 стихии, дно колоды и квинт</li>
+                <li>✓ Выгода 10%</li>
+              </ul>
+              <button type="button" class="btn-plan-select" data-plan="quarter">Выбрать</button>
+            </div>
+
+            <!-- Тариф 4: 6 месяцев -->
             <div class="plan-card" data-plan-card="half_year">
               <div class="plan-card-header">
                 <span class="plan-name">Мастер</span>
@@ -1227,10 +1245,10 @@
               </div>
               <div class="profile-user-info">
                 <div class="profile-name-row">
-                  <h2 class="profile-user-name" id="profile-user-name">Таролог</h2>
+                  <h2 class="profile-user-name" id="profile-user-name">Профиль</h2>
                   <span class="profile-owner-tag hidden" id="profile-owner-tag">👑 СОЗДАТЕЛЬ</span>
                 </div>
-                <div class="profile-username" id="profile-username">Telegram профиль</div>
+                <div class="profile-username" id="profile-username">Загрузка Telegram…</div>
                 <div class="profile-id-pill" id="profile-id-pill">
                   <span>ID: </span><span id="profile-user-id">...</span>
                 </div>
@@ -1737,6 +1755,6 @@
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
   <audio id="glitch-edit-audio" preload="none" src="./assets/klim-glitch-edit.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=75"></script>
+  <script type="module" src="./js/app.js?v=76"></script>
 </body>
 </html>

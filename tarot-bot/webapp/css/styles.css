@@ -5719,8 +5719,8 @@ body.is-pro-mode .top-bar {
   }
 
   .plans-grid {
-    grid-template-columns: repeat(4, 1fr);
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+    gap: 14px;
   }
 
   .dict-grid {

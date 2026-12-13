@@ -49,8 +49,88 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=75"
+APP_VERSION = "v76"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=76"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
+
+# Прямая интеграция ЮKassa API v3 (если заданы SHOP_ID и SECRET_KEY; иначе оплата идёт через Telegram Payments ЮKassa provider_token)
+YOOKASSA_SHOP_ID = os.environ.get("YOOKASSA_SHOP_ID", "").strip()
+YOOKASSA_SECRET_KEY = os.environ.get("YOOKASSA_SECRET_KEY", "").strip()
+YOOKASSA_RETURN_URL = os.environ.get("YOOKASSA_RETURN_URL", "").strip()
+
+# Единый авторитетный источник правды по тарифам PRO (цена + длительность в днях задаются ТОЛЬКО на сервере)
+PRO_PLANS: dict[str, dict] = {
+    "trial": {
+        "id": "trial",
+        "name": "Пробный",
+        "title": "✨ Пробный — 10 дней",
+        "badge": "10 дней",
+        "daysLabel": "10 дней PRO",
+        "short": "10 дней · 99 ₽ / 50 ⭐️",
+        "price_rub": 99,
+        "price_stars": 50,
+        "days": 10,
+        "popular": False,
+        "benefitNote": "",
+        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 10 дней.",
+    },
+    "month": {
+        "id": "month",
+        "name": "Стандарт",
+        "title": "🌙 Стандарт — 1 месяц",
+        "badge": "30 дней",
+        "daysLabel": "30 дней PRO",
+        "short": "1 месяц · 290 ₽ / 150 ⭐️ (Хит)",
+        "price_rub": 290,
+        "price_stars": 150,
+        "days": 30,
+        "popular": True,
+        "benefitNote": "",
+        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 30 дней.",
+    },
+    "quarter": {
+        "id": "quarter",
+        "name": "Квартал",
+        "title": "🔮 Квартал — 3 месяца",
+        "badge": "3 месяца",
+        "daysLabel": "90 дней PRO",
+        "short": "3 месяца · 790 ₽ / 400 ⭐️",
+        "price_rub": 790,
+        "price_stars": 400,
+        "days": 90,
+        "popular": False,
+        "benefitNote": "Выгода 10%",
+        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 90 дней.",
+    },
+    "half_year": {
+        "id": "half_year",
+        "name": "Мастер",
+        "title": "⚡ Мастер — 6 месяцев",
+        "badge": "6 месяцев",
+        "daysLabel": "180 дней PRO",
+        "short": "6 месяцев · 1 390 ₽ / 700 ⭐️",
+        "price_rub": 1390,
+        "price_stars": 700,
+        "days": 180,
+        "popular": False,
+        "benefitNote": "Выгода 20%",
+        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 180 дней.",
+    },
+    "year": {
+        "id": "year",
+        "name": "Премиум",
+        "title": "👑 Премиум — 1 год",
+        "badge": "1 год",
+        "daysLabel": "365 дней PRO",
+        "short": "1 год · 2 490 ₽ / 1 250 ⭐️ (VIP)",
+        "price_rub": 2490,
+        "price_stars": 1250,
+        "days": 365,
+        "popular": False,
+        "benefitNote": "Выгода 30%",
+        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 365 дней.",
+    },
+}
 
 PROMO_VIDEO_PUBLIC_URL = os.environ.get(
     "PROMO_VIDEO_PUBLIC_URL",

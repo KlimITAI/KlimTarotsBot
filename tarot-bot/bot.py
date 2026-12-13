@@ -896,7 +896,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=75"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=76"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -947,7 +947,8 @@ def get_user_webapp_url(
                 sub = payments.get_subscription(uid, STATS_DB_PATH)
                 if sub and sub.get("expires_at"):
                     days_left = int(sub["days_left"])
-                    if days_left >= 365:
+                    is_forever = bool(sub.get("is_forever"))
+                    if is_forever:
                         params.append("pdays=9999")
                         params.append("vip=1")
                     else:
@@ -1006,26 +1007,12 @@ def restore_stats_from_json() -> int:
         restored = 0
         with sqlite3.connect(STATS_DB_PATH) as conn:
             for u in backup.get("users", []):
-                conn.execute(
-                    """
-                    INSERT INTO users (user_id, username, first_name, first_seen, last_seen, total_events, is_banned, notes)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(user_id) DO UPDATE SET
-                        username = excluded.username,
-                        first_name = excluded.first_name,
-                        last_seen = excluded.last_seen,
-                        total_events = MAX(users.total_events, excluded.total_events)
-                    """,
-                    (
-                        u.get("user_id"),
-                        u.get("username", ""),
-                        u.get("first_name", ""),
-                        u.get("first_seen", ""),
-                        u.get("last_seen", ""),
-                        u.get("total_events", 1),
-                        u.get("is_banned", 0),
-                        u.get("notes", ""),
-                    ),
+                database.upsert_user(
+                    u.get("user_id") or 0,
+                    username=u.get("username", ""),
+                    first_name=u.get("first_name", ""),
+                    last_name=u.get("last_name", ""),
+                    db_path=STATS_DB_PATH,
                 )
                 restored += 1
 
@@ -1035,7 +1022,8 @@ def restore_stats_from_json() -> int:
                     INSERT INTO subscriptions (user_id, plan_id, expires_at, updated_at)
                     VALUES (?, ?, ?, ?)
                     ON CONFLICT(user_id) DO UPDATE SET
-                        expires_at = excluded.expires_at,
+                        plan_id = CASE WHEN excluded.expires_at > subscriptions.expires_at THEN excluded.plan_id ELSE subscriptions.plan_id END,
+                        expires_at = CASE WHEN excluded.expires_at > subscriptions.expires_at THEN excluded.expires_at ELSE subscriptions.expires_at END,
                         updated_at = excluded.updated_at
                     """,
                     (s.get("user_id"), s.get("plan_id"), s.get("expires_at"), s.get("updated_at")),
@@ -2170,6 +2158,14 @@ def persistent_reply_keyboard(uid: int | None = None) -> ReplyKeyboardMarkup:
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id if update.effective_user else 0
+    if uid > 0 and update.effective_user:
+        database.upsert_user(
+            uid,
+            username=update.effective_user.username or "",
+            first_name=update.effective_user.first_name or "",
+            last_name=getattr(update.effective_user, "last_name", "") or "",
+            db_path=STATS_DB_PATH,
+        )
     if is_user_banned(uid):
         await update.message.reply_text("⛔ Ваш доступ к боту ограничен администратором.")
         return ConversationHandler.END

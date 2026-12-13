@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=75';
+import * as api from './api-client.js?v=76';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -958,6 +958,16 @@ function getUserDayNightPeriod() {
   };
 }
 
+function pluralizeDays(n) {
+  const num = Math.max(0, Math.round(Number(n) || 0));
+  const mod100 = num % 100;
+  const mod10 = num % 10;
+  if (mod100 >= 11 && mod100 <= 19) return `${num} дней`;
+  if (mod10 === 1) return `${num} день`;
+  if (mod10 >= 2 && mod10 <= 4) return `${num} дня`;
+  return `${num} дней`;
+}
+
 /* ══════════════════════════════════════════════════════════════
    CLOUD SYNC & CROSS-DEVICE COOLDOWNS (TELEGRAM CLOUDSTORAGE)
    Синхронизирует таймер Колеса, Карты Дня и Осколки между ПК и телефоном
@@ -1311,6 +1321,9 @@ const USER_SCOPED_STORAGE_KEYS = [
   'klim_tarot_pro_mode',
   'klim_tarot_shards',
   'klim_tarot_history',
+  'klim_tarot_total_readings',
+  'klim_tarot_cooldowns',
+  'klim_tarot_streak',
   'klim_tarot_daily_local',
   'klim_tarot_gift_claimed',
   'klim_tarot_wheel_last',
@@ -1331,6 +1344,23 @@ function _syncAccountScope(numId) {
       USER_SCOPED_STORAGE_KEYS.forEach((k) => {
         try { localStorage.removeItem(k); } catch (_) {}
       });
+      try {
+        sessionStorage.removeItem('klim_tarot_bot_auth');
+        sessionStorage.removeItem('klim_tarot_pending_invoice');
+      } catch (_) {}
+      if (typeof state !== 'undefined' && state) {
+        state.serverSynced = false;
+        state.serverProAccess = false;
+        state.isForever = false;
+        state.serverUser = null;
+        state.proDays = 0;
+        state.proExpiresAt = 0;
+        state.proExpiresLabel = '';
+        state.serverHistory = null;
+        state.bonuses = {};
+        state.referralCount = 0;
+        state.referralBonusDays = 0;
+      }
     }
     localStorage.setItem('klim_tarot_uid', nextStr);
     if (typeof state !== 'undefined' && state) {
@@ -1408,6 +1438,9 @@ function getTelegramUser() {
     if (uid === OWNER_TELEGRAM_ID) {
       return { id: OWNER_TELEGRAM_ID, first_name: 'Клим', username: 'im_klim' };
     }
+    if (uid && uid > 0) {
+      return { id: uid, first_name: '', username: '' };
+    }
   } catch (e) {}
   return null;
 }
@@ -1441,7 +1474,7 @@ function checkProAccessFromEnv() {
     const urlExpMs = urlExp > 0 ? urlExp * 1000 : 0;
     const prevExpMs = parseInt(localStorage.getItem('klim_tarot_pro_exp') || '0', 10);
     const isVip = urlParams.get('vip') === '1' || hashParams.get('vip') === '1';
-    if (urlDays >= 365 || urlDays === 9999 || isVip) {
+    if ((urlDays === 9999 && isVip) || urlDays >= 3000) {
       localStorage.setItem('klim_tarot_pro_days', '9999');
       localStorage.setItem('klim_tarot_pro_granted', 'true');
     } else if (urlDays > 0 && (urlExpMs >= prevExpMs || prevExpMs <= 0)) {
@@ -1521,6 +1554,7 @@ const state = {
   finalizeBusy: false,
   serverSynced: false,
   serverProAccess: false,
+  isForever: false,
   serverUser: null,
   serverHistory: null,
   serverLeaderboard: null,
@@ -1761,7 +1795,7 @@ function showDailyLimitPaywallModal(limitInfo = null) {
 
 function getRemainingProDays() {
   const uid = getTelegramUserId();
-  if (uid === OWNER_TELEGRAM_ID || state.isOwner || state.proDays >= 365 || state.proDays >= 9999) {
+  if (uid === OWNER_TELEGRAM_ID || state.isOwner || state.isForever || state.proDays >= 3000) {
     return Infinity;
   }
   if (state.serverSynced) {
@@ -1769,18 +1803,14 @@ function getRemainingProDays() {
     if (state.proExpiresAt && state.proExpiresAt > 0) {
       const diff = state.proExpiresAt - Date.now();
       if (diff <= 0) return 0;
-      const days = Math.ceil(diff / 86400000);
-      if (days >= 365) return Infinity;
-      return Math.max(1, days);
+      return Math.max(1, Math.ceil(diff / 86400000));
     }
     return Math.max(1, Number(state.proDays || 0));
   }
   if (state.proExpiresAt && state.proExpiresAt > 0) {
     const diff = state.proExpiresAt - Date.now();
     if (diff <= 0) return 0;
-    const days = Math.ceil(diff / 86400000);
-    if (days >= 365) return Infinity;
-    return Math.max(1, days);
+    return Math.max(1, Math.ceil(diff / 86400000));
   }
   return Math.max(0, state.proDays || 0);
 }
@@ -3153,7 +3183,7 @@ function updateProDaysUI() {
 
   const topbarChip = document.getElementById('topbar-pro-days');
   const heroChip = document.getElementById('hero-pro-days');
-  const daysText = days === Infinity ? '👑' : `${days} дн.`;
+  const daysText = days === Infinity ? '👑' : pluralizeDays(days);
 
   if (topbarChip) {
     topbarChip.textContent = daysText;
@@ -3180,7 +3210,7 @@ function updateProDaysUI() {
     } else if (days > 0) {
       profileVipTag.textContent = '⚡ PRO ДОСТУП';
       profileVipTag.className = 'profile-vip-tag';
-      profileVipDays.textContent = `Осталось: ${days} дн.`;
+      profileVipDays.textContent = `Осталось: ${pluralizeDays(days)}`;
       const remMs = state.proExpiresAt > Date.now() ? (state.proExpiresAt - Date.now()) : 0;
       if (profileVipCountdown) {
         if (remMs > 0) {
@@ -3211,7 +3241,7 @@ function updateProDaysUI() {
   const statProExp = document.getElementById('profile-stat-pro-exp');
   if (statPro) {
     if (days === Infinity) statPro.textContent = '👑 VIP';
-    else if (days > 0) statPro.textContent = `${days} дн.`;
+    else if (days > 0) statPro.textContent = pluralizeDays(days);
     else statPro.textContent = 'Free';
   }
   if (statProExp) {
@@ -3227,8 +3257,8 @@ function updateProDaysUI() {
   const statInvitePro = document.getElementById('stat-user-pro-days');
 
   if (statRef) statRef.textContent = String(state.referralCount || 0);
-  if (statBonus) statBonus.textContent = `+${state.referralBonusDays || 0} дн.`;
-  if (statInvitePro) statInvitePro.textContent = days === Infinity ? '👑 Навсегда' : `${days} дн.`;
+  if (statBonus) statBonus.textContent = `+${pluralizeDays(state.referralBonusDays || 0)}`;
+  if (statInvitePro) statInvitePro.textContent = days === Infinity ? '👑 Навсегда' : pluralizeDays(days);
 
   updateProModeUI();
 }
@@ -6642,17 +6672,21 @@ function updateProfileUI() {
   const shards = parseInt(localStorage.getItem('klim_tarot_shards') || '0', 10);
   const proDays = (typeof getRemainingProDays === 'function') ? getRemainingProDays() : 0;
 
-  // Name, Username & ID
+  // Name, Username & ID (без заглушек User / Путник / Таролог)
   const resolvedUid = user?.id || getTelegramUserId();
+  const placeholderSet = new Set(['путник', 'таролог', 'гость', 'без имени', 'user', '@user', 'профиль']);
   const rawFirst = String(user?.first_name || '').trim();
-  const cleanFirst = ['Путник', 'Таролог', 'Гость', 'Без имени'].includes(rawFirst) ? '' : rawFirst;
+  const cleanFirst = placeholderSet.has(rawFirst.toLowerCase()) ? '' : rawFirst;
+  const cleanLast = placeholderSet.has(String(user?.last_name || '').trim().toLowerCase()) ? '' : String(user?.last_name || '').trim();
   const cleanUser = String(user?.username || '').replace(/^@/, '').trim();
-  let displayName = cleanFirst || (isOwner ? 'Клим' : (cleanUser ? `@${cleanUser}` : 'Таролог'));
-  if (user?.last_name && cleanFirst) displayName += ` ${user.last_name}`;
-  const username = cleanUser
-    ? `@${cleanUser}`
-    : (isOwner ? '@im_klim' : (resolvedUid ? `ID ${resolvedUid}` : 'Telegram профиль'));
-  const uid = resolvedUid ? String(resolvedUid) : 'Гость';
+  const safeUsername = ['user', 'tarot_user', 'guest'].includes(cleanUser.toLowerCase()) ? '' : cleanUser;
+
+  let displayName = cleanFirst || (isOwner ? 'Клим' : (safeUsername ? `@${safeUsername}` : (resolvedUid ? `Аккаунт #${resolvedUid}` : 'Откройте через бота')));
+  if (cleanLast && cleanFirst) displayName += ` ${cleanLast}`;
+  const username = safeUsername
+    ? `@${safeUsername}`
+    : (isOwner ? '@im_klim' : (resolvedUid ? `ID ${resolvedUid}` : 'Сессия не привязана'));
+  const uid = resolvedUid ? String(resolvedUid) : '—';
 
   const nameEl = document.getElementById('profile-user-name');
   if (nameEl) {
@@ -6812,47 +6846,94 @@ document.getElementById('btn-profile-clear-history')?.addEventListener('click', 
 
 document.getElementById('btn-profile-forge-shards')?.addEventListener('click', forgeShardsAction);
 
-async function syncWithServer() {
-  try {
-    const data = await api.apiBootstrap();
-    if (!data || data.status !== 'ok') return;
-    state.serverSynced = true;
-    if (data.user) {
-      const srvUid = Number(data.user.id || 0);
-      if (srvUid > 0) {
-        _syncAccountScope(srvUid);
-        const rawSrvFirst = String(data.user.firstName || '').trim();
-        const rawSrvUser = String(data.user.username || '').replace(/^@/, '').trim();
-        state.serverUser = {
-          id: srvUid,
-          first_name: ['Путник', 'Таролог', 'Гость', 'Без имени'].includes(rawSrvFirst) ? '' : rawSrvFirst,
-          username: rawSrvUser,
-        };
-        const refInput = document.getElementById('input-referral-link');
-        if (refInput) refInput.value = `https://t.me/MysticalTarotKlimBot?start=ref_${srvUid}`;
+let _syncInFlightPromise = null;
+let _lastSyncAtMs = 0;
+
+function syncPlansFromServer(plansObj) {
+  if (!plansObj || typeof plansObj !== 'object') return;
+  Object.entries(plansObj).forEach(([key, srv]) => {
+    if (!srv || typeof srv !== 'object') return;
+    const days = Number(srv.days || 0);
+    PAYMENT_PLANS[key] = {
+      name: String(srv.name || PAYMENT_PLANS[key]?.name || key),
+      badge: String(srv.badge || PAYMENT_PLANS[key]?.badge || pluralizeDays(days)),
+      daysLabel: String(srv.daysLabel || `${pluralizeDays(days)} PRO`),
+      days: days || PAYMENT_PLANS[key]?.days || 30,
+      rub: Number(srv.price_rub ?? PAYMENT_PLANS[key]?.rub ?? 290),
+      stars: Number(srv.price_stars ?? PAYMENT_PLANS[key]?.stars ?? 150),
+    };
+    const card = document.querySelector(`[data-plan-card="${key}"]`);
+    if (card) {
+      const nameEl = card.querySelector('.plan-name');
+      const tagEl = card.querySelector('.plan-tag');
+      if (nameEl) nameEl.textContent = PAYMENT_PLANS[key].name;
+      if (tagEl) tagEl.textContent = PAYMENT_PLANS[key].badge;
+    }
+  });
+  if (typeof updatePlanCardsPrices === 'function') updatePlanCardsPrices();
+  if (typeof updateCheckoutSheetUI === 'function') updateCheckoutSheetUI();
+}
+
+async function syncWithServer(force = false) {
+  if (_syncInFlightPromise) return _syncInFlightPromise;
+  if (!force && _lastSyncAtMs && Date.now() - _lastSyncAtMs < 1500 && state.serverSynced) return;
+
+  _syncInFlightPromise = (async () => {
+    try {
+      const data = await api.apiBootstrap();
+      if (!data || data.status !== 'ok') return;
+      _lastSyncAtMs = Date.now();
+      if (data.plans) syncPlansFromServer(data.plans);
+
+      const localUid = Number(getTelegramUserId() || 0);
+      const srvUid = Number(data.user?.id || 0);
+      // Защита от тихого сброса авторизованного профиля в гостя (id=0) при протухшем initData
+      if (localUid > 0 && srvUid === 0) {
+        console.warn('[AUTH] bootstrap returned guest uid=0 despite live Telegram uid=', localUid);
+        updateProfileUI();
+        return;
       }
-      state.isOwner = Boolean(data.user.isOwner);
-      state.serverProAccess = Boolean(data.user.isPro);
-      state.proDays = Number(data.user.proDays || 0);
-      state.proExpiresLabel = data.user.proExpires ? String(data.user.proExpires) : '';
-      const srvExpMs = Number(data.user.proExpiresMs || 0);
-      if (state.serverProAccess) {
-        state.proExpiresAt = srvExpMs > 0 ? srvExpMs : 0;
-        CloudSync.set('klim_tarot_pro_days', String(state.proDays));
-        if (srvExpMs > 0) {
-          CloudSync.set('klim_tarot_pro_exp', String(srvExpMs));
-        } else {
-          localStorage.removeItem('klim_tarot_pro_exp');
+
+      state.serverSynced = true;
+      if (data.user) {
+        if (srvUid > 0) {
+          _syncAccountScope(srvUid);
+          const placeholderSet = new Set(['путник', 'таролог', 'гость', 'без имени', 'user', '@user']);
+          const rawSrvFirst = String(data.user.firstName || '').trim();
+          const rawSrvLast = String(data.user.lastName || '').trim();
+          const rawSrvUser = String(data.user.username || '').replace(/^@/, '').trim();
+          state.serverUser = {
+            id: srvUid,
+            first_name: placeholderSet.has(rawSrvFirst.toLowerCase()) ? '' : rawSrvFirst,
+            last_name: placeholderSet.has(rawSrvLast.toLowerCase()) ? '' : rawSrvLast,
+            username: ['user', 'tarot_user', 'guest'].includes(rawSrvUser.toLowerCase()) ? '' : rawSrvUser,
+          };
+          const refInput = document.getElementById('input-referral-link');
+          if (refInput) refInput.value = `https://t.me/MysticalTarotKlimBot?start=ref_${srvUid}`;
         }
-        localStorage.setItem('klim_tarot_pro_granted', 'true');
-        state.isProMode = localStorage.getItem('klim_tarot_pro_mode') !== 'false';
-      } else {
-        localStorage.removeItem('klim_tarot_pro_granted');
-        localStorage.removeItem('klim_tarot_pro_exp');
-        localStorage.setItem('klim_tarot_pro_days', '0');
-        state.proExpiresAt = 0;
-        state.isProMode = false;
-      }
+        state.isOwner = Boolean(data.user.isOwner);
+        state.isForever = Boolean(data.user.isOwner || data.user.isForever);
+        state.serverProAccess = Boolean(data.user.isPro);
+        state.proDays = Number(data.user.proDays || 0);
+        state.proExpiresLabel = data.user.proExpires ? String(data.user.proExpires) : '';
+        const srvExpMs = Number(data.user.proExpiresMs || 0);
+        if (state.serverProAccess) {
+          state.proExpiresAt = srvExpMs > 0 ? srvExpMs : 0;
+          CloudSync.set('klim_tarot_pro_days', String(state.proDays));
+          if (srvExpMs > 0) {
+            CloudSync.set('klim_tarot_pro_exp', String(srvExpMs));
+          } else {
+            localStorage.removeItem('klim_tarot_pro_exp');
+          }
+          localStorage.setItem('klim_tarot_pro_granted', 'true');
+          state.isProMode = localStorage.getItem('klim_tarot_pro_mode') !== 'false';
+        } else {
+          localStorage.removeItem('klim_tarot_pro_granted');
+          localStorage.removeItem('klim_tarot_pro_exp');
+          localStorage.setItem('klim_tarot_pro_days', '0');
+          state.proExpiresAt = 0;
+          state.isProMode = false;
+        }
 
       if (data.user.bonuses && typeof data.user.bonuses === 'object') {
         state.bonuses = data.user.bonuses;
@@ -6936,11 +7017,15 @@ async function syncWithServer() {
     renderTripwireBanner();
     updateProDaysUI();
     updateProfileUI();
-    updateHistoryCounter();
-    if (typeof checkWheelCooldown === 'function') checkWheelCooldown();
-  } catch (err) {
-    console.debug('Server bootstrap (graceful offline fallback):', err?.message || err);
-  }
+      updateHistoryCounter();
+      if (typeof checkWheelCooldown === 'function') checkWheelCooldown();
+    } catch (err) {
+      console.debug('Server bootstrap (graceful offline fallback):', err?.message || err);
+    } finally {
+      _syncInFlightPromise = null;
+    }
+  })();
+  return _syncInFlightPromise;
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -6948,10 +7033,11 @@ async function syncWithServer() {
    ════════════════════════════════════════════════════════════════ */
 
 const PAYMENT_PLANS = {
-  trial: { name: 'Пробный', daysLabel: '10 дней PRO', days: 10, rub: 99, stars: 50 },
-  month: { name: 'Стандарт', daysLabel: '30 дней PRO', days: 30, rub: 290, stars: 150 },
-  half_year: { name: 'Мастер', daysLabel: '6 месяцев PRO', days: 180, rub: 1390, stars: 700 },
-  year: { name: 'Премиум', daysLabel: '1 год PRO', days: 365, rub: 2490, stars: 1250 },
+  trial: { name: 'Пробный', badge: '10 дней', daysLabel: '10 дней PRO', days: 10, rub: 99, stars: 50 },
+  month: { name: 'Стандарт', badge: '30 дней', daysLabel: '30 дней PRO', days: 30, rub: 290, stars: 150 },
+  quarter: { name: 'Квартал', badge: '3 месяца', daysLabel: '90 дней PRO', days: 90, rub: 790, stars: 400 },
+  half_year: { name: 'Мастер', badge: '6 месяцев', daysLabel: '180 дней PRO', days: 180, rub: 1390, stars: 700 },
+  year: { name: 'Премиум', badge: '1 год', daysLabel: '365 дней PRO', days: 365, rub: 2490, stars: 1250 },
 };
 
 const paymentUIState = {
@@ -7097,7 +7183,7 @@ function startProfileLiveCountdown() {
   _profileCountdownInterval = setInterval(() => {
     const pv = document.getElementById('profile-vip-countdown');
     if (!pv || state.currentView !== 'profile') return;
-    if (state.isOwner || state.proDays >= 365 || !state.proExpiresAt || state.proExpiresAt <= Date.now()) return;
+    if (state.isOwner || state.isForever || !state.proExpiresAt || state.proExpiresAt <= Date.now()) return;
     pv.textContent = `⏳ ${formatProCountdownText(state.proExpiresAt - Date.now())}`;
   }, 1000);
 }
@@ -7110,7 +7196,7 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
   showToast(pendingOnly ? '⏳ Проверяем статус платежа...' : '⏳ Проверяем подтверждение платежа на сервере...');
   let verified = false;
   let latestStatus = null;
-  const maxAttempts = pendingOnly ? 9 : 8;
+  const maxAttempts = pendingOnly ? 12 : 10;
   for (let i = 0; i < maxAttempts; i++) {
     try {
       const statusRes = await api.apiPaymentStatus(invoicePayload);
@@ -7121,6 +7207,7 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
       if (confirmed) {
         state.serverSynced = true;
         state.serverProAccess = true;
+        state.isForever = Boolean(state.isOwner || statusRes.isForever);
         state.proDays = Number(statusRes.proDays || (prevDays + plan.days));
         const paidExpMs = Number(statusRes.proExpiresMs || 0);
         if (paidExpMs > 0) {
@@ -7129,13 +7216,14 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
         }
         if (statusRes.proExpiresAt) state.proExpiresLabel = String(statusRes.proExpiresAt);
         CloudSync.set('klim_tarot_pro_days', String(state.proDays));
+        try { sessionStorage.removeItem('klim_tarot_pending_invoice'); } catch (_) {}
         verified = true;
         break;
       }
     } catch (_) {}
-    await new Promise((r) => setTimeout(r, 950));
+    await new Promise((r) => setTimeout(r, 1000));
   }
-  await syncWithServer();
+  await syncWithServer(true);
   if (verified) {
     showCheckoutSuccess(plan, {
       prevDays,
@@ -7147,9 +7235,9 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
     });
   } else if (invoicePayload || pendingOnly) {
     haptic('warning');
-    showToast('❌ Оплата не подтверждена. Дни PRO не начислены.');
+    showToast('❌ Оплата ещё не подтверждена. Дни PRO не начислены.');
   } else {
-    showToast('Платеж проверяется Telegram. Обновите экран через несколько секунд, если PRO ещё не появился.');
+    showToast('Платеж проверяется. Обновите экран через несколько секунд.');
   }
 }
 
@@ -7174,12 +7262,12 @@ function showCheckoutSuccess(plan, details = {}) {
     void stepSuccess.offsetWidth;
     stepSuccess.classList.add('is-animating');
   }
-  if (badgeEl) badgeEl.textContent = `✨ Начислено +${addedDays} дн. PRO`;
+  if (badgeEl) badgeEl.textContent = `✨ Начислено +${pluralizeDays(addedDays)} PRO`;
   if (subEl) subEl.textContent = `${plan.name} · ${methodTxt}${expSuffix}`;
 
   if (counterEl) {
     const startVal = prevDays;
-    const endVal = totalDays >= 365 ? addedDays : totalDays;
+    const endVal = totalDays;
     const t0 = performance.now();
     const dur = 850;
     const stepAnim = (now) => {
@@ -7197,7 +7285,7 @@ function showCheckoutSuccess(plan, details = {}) {
   }
   const updateTimer = () => {
     if (!timerEl) return;
-    if (totalDays >= 365 || state.isOwner) {
+    if (state.isForever || state.isOwner) {
       timerEl.textContent = '👑 VIP доступ активен';
       return;
     }
@@ -7253,19 +7341,43 @@ async function startInAppPayment() {
       res = await requestInvoice();
     }
 
+    const invPayload = String(res?.invoicePayload || '');
+    if (invPayload) {
+      try {
+        sessionStorage.setItem('klim_tarot_pending_invoice', JSON.stringify({
+          payload: invPayload,
+          planKey,
+          method,
+          ts: Date.now(),
+        }));
+      } catch (_) {}
+    }
+
+    if (res?.gateway === 'yookassa_direct' && res?.confirmationUrl) {
+      setCheckoutLoading(false);
+      if (typeof tg?.openLink === 'function') {
+        tg.openLink(res.confirmationUrl);
+      } else {
+        window.open(res.confirmationUrl, '_blank');
+      }
+      confirmPaymentWithServer(plan, invPayload, { pendingOnly: true });
+      return;
+    }
+
     if (res?.invoiceUrl && typeof tg?.openInvoice === 'function') {
       setCheckoutLoading(false);
-      const invPayload = String(res.invoicePayload || '');
       tg.openInvoice(res.invoiceUrl, (status) => {
         if (status === 'paid') {
           confirmPaymentWithServer(plan, invPayload);
         } else if (status === 'pending') {
           confirmPaymentWithServer(plan, invPayload, { pendingOnly: true });
         } else if (status === 'failed') {
+          try { sessionStorage.removeItem('klim_tarot_pending_invoice'); } catch (_) {}
           trackFunnelStep('payment_failed', `${planKey}:${method}`);
           haptic('error');
           showToast('❌ Оплата не прошла — средства не списаны, PRO не начислен.');
         } else {
+          try { sessionStorage.removeItem('klim_tarot_pending_invoice'); } catch (_) {}
           haptic('light');
           showToast('Оплата отменена. Дни PRO не начислены.');
         }
@@ -7599,13 +7711,69 @@ function initReadableClickTracker() {
   });
 }
 
+async function waitForTelegramAuthReady(maxWaitMs = 450) {
+  const hasAuth = () => Boolean(
+    window.Telegram?.WebApp?.initData ||
+    window.Telegram?.WebApp?.initDataUnsafe?.user?.id ||
+    (window.location.hash && window.location.hash.includes('tgWebAppData=')) ||
+    new URLSearchParams(window.location.search).get('sig')
+  );
+  if (hasAuth()) return;
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 45));
+    try { window.Telegram?.WebApp?.ready?.(); } catch (_) {}
+    if (hasAuth()) break;
+  }
+}
+
+async function checkPendingPaymentOnReturn() {
+  try {
+    const raw = sessionStorage.getItem('klim_tarot_pending_invoice');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!saved?.payload || Date.now() - Number(saved.ts || 0) > 30 * 60 * 1000) {
+      sessionStorage.removeItem('klim_tarot_pending_invoice');
+      return;
+    }
+    const statusRes = await api.apiPaymentStatus(saved.payload);
+    if (statusRes?.invoicePaid) {
+      sessionStorage.removeItem('klim_tarot_pending_invoice');
+      await syncWithServer(true);
+      const plan = PAYMENT_PLANS[saved.planKey] || PAYMENT_PLANS.month;
+      showCheckoutSuccess(plan, {
+        addedDays: Number(plan.days || 10),
+        totalDays: Number(statusRes.proDays || plan.days),
+        expiresMs: Number(statusRes.proExpiresMs || 0),
+        expiresLabel: String(statusRes.proExpiresAt || ''),
+        method: saved.method || 'rub',
+      });
+    }
+  } catch (_) {}
+}
+
 initReadableClickTracker();
 initAiNavigator();
 updateProDaysUI();
 renderShardsUI();
 updateProfileUI();
 CloudSync.initSync();
-syncWithServer();
+waitForTelegramAuthReady().then(async () => {
+  applyTelegramSettings();
+  updateProfileUI();
+  await syncWithServer(true);
+  await checkPendingPaymentOnReturn();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    syncWithServer();
+    checkPendingPaymentOnReturn();
+  }
+});
+window.addEventListener('focus', () => {
+  syncWithServer();
+  checkPendingPaymentOnReturn();
+});
 trackFunnelStep('app_opened', 'boot');
 
 document.getElementById('btn-exit-to-home')?.addEventListener('click', () => {

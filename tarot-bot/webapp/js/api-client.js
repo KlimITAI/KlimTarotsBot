@@ -24,31 +24,78 @@ function resolveApiBase() {
 const API_BASE = resolveApiBase();
 const REQUEST_TIMEOUT_MS = 22000;
 
-function getInitData() {
-  return window.Telegram?.WebApp?.initData || '';
+function _extractHashInitDataRaw() {
+  try {
+    const hash = window.location.hash || '';
+    const m = hash.match(/tgWebAppData=([^&]+)/);
+    if (m && m[1]) {
+      return decodeURIComponent(m[1]);
+    }
+  } catch (_) {}
+  return '';
 }
 
-function getBotSignedAuth() {
+function _extractUserIdFromInitDataRaw(raw) {
+  try {
+    if (!raw) return '';
+    const sp = new URLSearchParams(raw);
+    const uStr = sp.get('user');
+    if (uStr) {
+      const parsed = JSON.parse(uStr);
+      if (parsed && parsed.id) return String(parsed.id);
+    }
+  } catch (_) {}
+  return '';
+}
+
+function getInitData() {
+  const sdkRaw = window.Telegram?.WebApp?.initData || '';
+  if (sdkRaw) return sdkRaw;
+  return _extractHashInitDataRaw();
+}
+
+function getLiveTelegramUid(initDataRaw = '') {
+  try {
+    const u = window.Telegram?.WebApp?.initDataUnsafe?.user;
+    if (u && u.id) return String(u.id);
+    const idFromRaw = _extractUserIdFromInitDataRaw(initDataRaw || getInitData());
+    if (idFromRaw) return idFromRaw;
+  } catch (_) {}
+  return '';
+}
+
+function getBotSignedAuth(liveUid = '') {
   try {
     const params = new URLSearchParams(window.location.search);
     const qUid = params.get('uid');
     const qTs = params.get('ts');
     const qSig = params.get('sig');
     if (qUid && qTs && qSig) {
+      if (liveUid && qUid !== liveUid) {
+        try { sessionStorage.removeItem('klim_tarot_bot_auth'); } catch (_) {}
+        return '';
+      }
       const token = `${qUid}.${qTs}.${qSig}`;
       try { sessionStorage.setItem('klim_tarot_bot_auth', token); } catch (_) {}
       return token;
     }
     const cached = sessionStorage.getItem('klim_tarot_bot_auth');
-    if (cached && cached.split('.').length === 3) return cached;
+    if (cached && cached.split('.').length === 3) {
+      const cachedUid = cached.split('.')[0];
+      if (liveUid && cachedUid !== liveUid) {
+        try { sessionStorage.removeItem('klim_tarot_bot_auth'); } catch (_) {}
+        return '';
+      }
+      return cached;
+    }
   } catch (_) {}
   return '';
 }
 
-function getFallbackUid() {
+function getFallbackUid(initDataRaw = '') {
   try {
-    const u = window.Telegram?.WebApp?.initDataUnsafe?.user;
-    if (u && u.id) return String(u.id);
+    const live = getLiveTelegramUid(initDataRaw);
+    if (live) return live;
     const qs = new URLSearchParams(window.location.search).get('uid');
     if (qs) return qs;
   } catch (_) {}
@@ -60,8 +107,9 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   const initData = getInitData();
-  const botAuth = getBotSignedAuth();
-  const uid = getFallbackUid();
+  const liveUid = getLiveTelegramUid(initData);
+  const botAuth = getBotSignedAuth(liveUid);
+  const uid = getFallbackUid(initData);
 
   const headers = {
     'Accept': 'application/json',
@@ -69,7 +117,9 @@ async function request(method, path, body = null, timeoutMs = REQUEST_TIMEOUT_MS
   if (initData) {
     headers['Authorization'] = `tma ${initData}`;
     headers['X-Telegram-Init-Data'] = initData;
-  } else if (botAuth) {
+  }
+  // Всегда передаём X-Bot-Auth как резерв при истёкшем initData (убрана взаимная блокировка!)
+  if (botAuth) {
     headers['X-Bot-Auth'] = botAuth;
   }
   if (uid) {

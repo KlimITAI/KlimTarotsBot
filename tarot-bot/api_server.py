@@ -106,10 +106,15 @@ async def _authenticate(request: web.Request, allow_guest: bool = True) -> dict:
     """Извлекает пользователя с поддержкой HMAC initData, UID fallback и безопасного гостевого режима."""
     user = auth.extract_user_from_request(request)
     if user:
-        uid = user["id"]
+        uid = int(user["id"])
         if database.is_user_banned(uid):
             raise web.HTTPForbidden(reason="user_banned")
-        database.upsert_user(uid, user.get("username", ""), user.get("first_name", ""))
+        database.upsert_user(
+            uid,
+            user.get("username", ""),
+            user.get("first_name", ""),
+            last_name=user.get("last_name", ""),
+        )
         return user
 
     if allow_guest:
@@ -124,24 +129,25 @@ async def _authenticate(request: web.Request, allow_guest: bool = True) -> dict:
     raise web.HTTPUnauthorized(reason="auth_required")
 
 
-def _user_pro_details(uid: int) -> tuple[bool, str | None, int, int]:
-    """Возвращает (is_pro, expires_at_str, remaining_days, expires_at_ms)."""
-    if uid == config.OWNER_TELEGRAM_ID:
-        return True, "Вечный доступ (Владелец)", 9999, 0
+def _user_pro_details(uid: int) -> tuple[bool, str | None, int, int, bool, str]:
+    """Возвращает (is_pro, expires_at_str, remaining_days, expires_at_ms, is_forever, plan_id)."""
+    if int(uid or 0) == config.OWNER_TELEGRAM_ID:
+        return True, "Вечный доступ (Владелец)", 9999, 0, True, "owner"
     if not uid:
-        return False, None, 0, 0
+        return False, None, 0, 0, False, ""
 
-    sub = payments.get_subscription(uid, config.STATS_DB_PATH)
+    sub = payments.get_subscription(int(uid), config.STATS_DB_PATH)
     if not sub:
-        return False, None, 0, 0
+        return False, None, 0, 0, False, ""
 
-    exp_ms = int(sub["expires_at"].timestamp() * 1000) if sub.get("expires_at") else 0
-    return True, str(sub["expires_str"]), int(sub["days_left"]), exp_ms
+    exp_ms = int(sub.get("expires_ms") or 0)
+    is_forever = bool(sub.get("is_forever"))
+    return True, str(sub["expires_str"]), int(sub["days_left"]), exp_ms, is_forever, str(sub.get("plan_id") or "")
 
 
 def _user_pro_status(uid: int) -> tuple[bool, str | None, int]:
     """Возвращает (is_pro, expires_at_str, remaining_days). Для владельца — всегда активен."""
-    is_pro, exp_str, days_left, _ = _user_pro_details(uid)
+    is_pro, exp_str, days_left, _, _, _ = _user_pro_details(uid)
     return is_pro, exp_str, days_left
 
 
@@ -169,7 +175,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v75",
+        "version": config.APP_VERSION,
     })
 
 
@@ -181,16 +187,17 @@ async def handle_legacy_sync_state(request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "pro_days": 0, "is_owner": False})
 
     is_owner = user["is_owner"]
-    is_pro, exp_str, pro_days, exp_ms = _user_pro_details(uid)
+    is_pro, exp_str, pro_days, exp_ms, is_forever, plan_id = _user_pro_details(uid)
     wheel = database.get_wheel_and_shards(uid)
 
     return web.json_response({
         "status": "ok",
         "is_owner": is_owner,
-        "is_forever": is_owner or (pro_days >= 365),
+        "is_forever": bool(is_owner or is_forever),
         "pro_days": 9999 if is_owner else pro_days,
         "pro_expires_at": exp_str,
         "pro_expires_ms": 0 if is_owner else exp_ms,
+        "plan_id": plan_id,
         "shards": wheel["shards"],
         "bonuses": database.get_active_bonuses(uid),
         "wheel_last": int(time.time() * 1000) - (config.WHEEL_COOLDOWN_SEC * 1000 - wheel["wheel_cooldown_ms"]),
@@ -238,6 +245,12 @@ def _redact_card_for_paywall(drawn_item: dict) -> dict:
 async def handle_bootstrap(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
+    if uid and payments.yookassa_direct_enabled():
+        try:
+            await payments.reconcile_user_pending_yookassa(uid, db_path=config.STATS_DB_PATH)
+        except Exception as exc:
+            logger.warning("Reconcile pending yookassa on bootstrap uid=%s err=%s", uid, exc)
+
     tz_offset = None
     try:
         raw_tz = request.query.get("tzOffset", "").strip()
@@ -247,7 +260,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         pass
 
     period = tarot_engine.get_day_night_period(tz_offset)
-    is_pro, pro_expires, pro_days, pro_expires_ms = _user_pro_details(uid)
+    is_pro, pro_expires, pro_days, pro_expires_ms, is_forever, pro_plan_id = _user_pro_details(uid)
     has_full = is_pro or user["is_owner"]
     wheel_info = database.get_wheel_and_shards(uid)
     cooldowns_ms = _effective_cooldowns(uid, is_pro, user["is_owner"])
@@ -322,11 +335,16 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
 
     return web.json_response({
         "status": "ok",
+        "plans": payments.PLANS,
         "user": {
             "id": uid,
             "username": user["username"],
             "firstName": user["first_name"],
+            "lastName": user.get("last_name", ""),
+            "authSource": user.get("auth_source", "guest" if not uid else "unknown"),
             "isOwner": user["is_owner"],
+            "isForever": bool(user["is_owner"] or is_forever),
+            "planId": pro_plan_id,
             "isPro": is_pro,
             "proDays": 9999 if user["is_owner"] else pro_days,
             "proExpires": pro_expires,
@@ -1020,38 +1038,50 @@ async def handle_matrix_calculate(request: web.Request) -> web.Response:
 
 
 async def handle_payments_status(request: web.Request) -> web.Response:
-    """Возвращает реальный подтверждённый статус подписки и конкретного инвойса из БД после закрытия окна оплаты."""
+    """Возвращает реальный подтверждённый статус подписки и конкретного инвойса (с автопроверкой ЮKassa при задержке вебхука)."""
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
     payload = (request.query.get("payload") or "").strip()
-    is_pro, exp_str, pro_days, exp_ms = _user_pro_details(uid)
+    if uid and payments.yookassa_direct_enabled():
+        try:
+            await payments.reconcile_user_pending_yookassa(uid, target_payload=payload, db_path=config.STATS_DB_PATH)
+        except Exception as exc:
+            logger.warning("Reconcile pending yookassa in status uid=%s err=%s", uid, exc)
+
+    is_pro, exp_str, pro_days, exp_ms, is_forever, pro_plan_id = _user_pro_details(uid)
     inv_info = payments.get_invoice_status(payload, uid, config.STATS_DB_PATH) if payload else {"paid": False, "status": ""}
     return web.json_response({
         "status": "ok",
         "isPro": is_pro,
+        "isForever": bool(user["is_owner"] or is_forever),
+        "planId": pro_plan_id,
         "proDays": 9999 if user["is_owner"] else pro_days,
         "proExpiresAt": exp_str,
         "proExpiresMs": 0 if user["is_owner"] else exp_ms,
         "invoicePaid": bool(inv_info.get("paid")),
         "invoiceStatus": str(inv_info.get("status") or ""),
+        "gateway": str(inv_info.get("gateway") or ""),
     })
 
 
 async def handle_payments_plans(request: web.Request) -> web.Response:
-    """Возвращает каталог тарифов и статус подписки пользователя."""
+    """Возвращает каталог тарифов (Единый источник правды) и статус подписки пользователя."""
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
-    is_pro, exp_str, pro_days, exp_ms = _user_pro_details(uid)
+    is_pro, exp_str, pro_days, exp_ms, is_forever, pro_plan_id = _user_pro_details(uid)
     auto_promo = payments.get_user_discount_bonus(uid, config.STATS_DB_PATH)
     return web.json_response({
         "status": "ok",
         "plans": payments.PLANS,
         "isPro": is_pro,
+        "isForever": bool(user["is_owner"] or is_forever),
+        "planId": pro_plan_id,
         "proDays": 9999 if user["is_owner"] else pro_days,
         "proExpiresAt": exp_str,
         "proExpiresMs": 0 if user["is_owner"] else exp_ms,
         "autoPromo": auto_promo,
         "paymentsEnabled": payments.PAYMENTS_ENABLED,
+        "yookassaDirectEnabled": payments.yookassa_direct_enabled(),
     })
 
 
@@ -1100,12 +1130,21 @@ async def handle_payments_create_invoice(request: web.Request) -> web.Response:
         )
 
     try:
-        invoice = await payments.create_invoice_link_api(
-            plan_key=plan_key,
-            method=method,
-            promo_code=promo_code,
-            user_id=uid,
-        )
+        if method == "rub" and payments.yookassa_direct_enabled():
+            invoice = await payments.create_yookassa_payment(
+                plan_key=plan_key,
+                promo_code=promo_code,
+                user_id=uid,
+                db_path=config.STATS_DB_PATH,
+            )
+        else:
+            invoice = await payments.create_invoice_link_api(
+                plan_key=plan_key,
+                method=method,
+                promo_code=promo_code,
+                user_id=uid,
+                db_path=config.STATS_DB_PATH,
+            )
         if uid:
             database.log_user_event(
                 uid,
@@ -1122,6 +1161,39 @@ async def handle_payments_create_invoice(request: web.Request) -> web.Response:
             {"status": "error", "message": f"Не удалось создать счёт: {exc}"},
             status=502,
         )
+
+
+async def handle_yookassa_webhook(request: web.Request) -> web.Response:
+    """Принимает webhook от ЮKassa (payment.succeeded), проверяет платёж через GET /payments/{id} и начисляет PRO."""
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"status": "error", "message": "invalid_json"}, status=400)
+    res = await payments.process_yookassa_webhook(body, db_path=config.STATS_DB_PATH)
+    if res.get("handled") and not res.get("already_processed") and config.BOT_TOKEN:
+        try:
+            from telegram import Bot
+            bot_client = Bot(token=config.BOT_TOKEN)
+            uid = int(res["user_id"])
+            ident = database.get_user_identity(uid, db_path=config.STATS_DB_PATH)
+            await payments.notify_owner_payment(
+                bot=bot_client,
+                user_id=uid,
+                first_name=str(ident.get("first_name") or f"Аккаунт #{uid}"),
+                username=str(ident.get("username") or ""),
+                plan=res["plan"],
+                currency="RUB",
+                amount_display=res["amount_display"],
+                expires_at=res["expires_at"],
+                paid_at=res.get("paid_at") or datetime.now(config.MSK_TZ),
+                telegram_charge_id="",
+                provider_charge_id=str(res.get("payment_id") or ""),
+                promo_code="",
+                payload=str(res["plan"].get("id") or ""),
+            )
+        except Exception as exc:
+            logger.warning("Webhook owner notify failed: %s", exc)
+    return web.json_response({"status": "ok", "handled": bool(res.get("handled"))})
 
 
 async def handle_ai_navigator(request: web.Request) -> web.Response:
@@ -1256,6 +1328,7 @@ def create_api_app() -> web.Application:
     app.router.add_get("/api/payments/status", handle_payments_status)
     app.router.add_post("/api/payments/check-promo", handle_payments_check_promo)
     app.router.add_post("/api/payments/create-invoice", handle_payments_create_invoice)
+    app.router.add_post("/api/payments/yookassa/webhook", handle_yookassa_webhook)
     return app
 
 

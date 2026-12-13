@@ -10,6 +10,7 @@
   • Раздельный учёт выручки в рублях и Telegram Stars.
 """
 
+import base64
 import html
 import os
 import secrets
@@ -38,6 +39,7 @@ from telegram.constants import ParseMode
 logger = logging.getLogger(__name__)
 
 MSK_TZ = timezone(timedelta(hours=3))
+UTC_TZ = timezone.utc
 BASE_DIR = Path(__file__).resolve().parent
 STATS_DB_PATH = BASE_DIR / "stats.db"
 
@@ -50,40 +52,8 @@ PAYMENT_PROVIDER_TOKEN = os.environ.get("PAYMENT_PROVIDER_TOKEN", DEFAULT_PAYMEN
 
 FREE_READINGS_LIMIT = int(os.environ.get("FREE_READINGS_LIMIT", "3"))
 
-PLANS = {
-    "trial": {
-        "title": "✨ Пробный — 10 дней",
-        "short": "10 дней · 99 ₽ / 50 ⭐️",
-        "price_rub": 99,
-        "price_stars": 50,
-        "days": 10,
-        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 10 дней.",
-    },
-    "month": {
-        "title": "🌙 Стандарт — 1 месяц",
-        "short": "1 месяц · 290 ₽ / 150 ⭐️ (Хит)",
-        "price_rub": 290,
-        "price_stars": 150,
-        "days": 30,
-        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 30 дней.",
-    },
-    "half_year": {
-        "title": "⚡ Мастер — 6 месяцев",
-        "short": "6 месяцев · 1 390 ₽ / 700 ⭐️",
-        "price_rub": 1390,
-        "price_stars": 700,
-        "days": 180,
-        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 180 дней.",
-    },
-    "year": {
-        "title": "👑 Премиум — 1 год",
-        "short": "1 год · 2 490 ₽ / 1 250 ⭐️ (VIP)",
-        "price_rub": 2490,
-        "price_stars": 1250,
-        "days": 365,
-        "desc": "Полный PRO-доступ: 35 раскладов, своя тема, 4 стихии, дно колоды, квинт, дневник и безлимит на 365 дней.",
-    },
-}
+# Единый авторитетный источник правды (импортируется из config.PRO_PLANS)
+PLANS = config.PRO_PLANS
 
 
 @contextmanager
@@ -145,6 +115,10 @@ def init_payments_db(db_path: Path | None = None) -> None:
             ("amount_stars", "ALTER TABLE payments ADD COLUMN amount_stars INTEGER NOT NULL DEFAULT 0"),
             ("telegram_charge_id", "ALTER TABLE payments ADD COLUMN telegram_charge_id TEXT DEFAULT ''"),
             ("promo_code", "ALTER TABLE payments ADD COLUMN promo_code TEXT DEFAULT ''"),
+            ("yookassa_payment_id", "ALTER TABLE payments ADD COLUMN yookassa_payment_id TEXT DEFAULT ''"),
+            ("duration_days", "ALTER TABLE payments ADD COLUMN duration_days INTEGER NOT NULL DEFAULT 0"),
+            ("invoice_payload", "ALTER TABLE payments ADD COLUMN invoice_payload TEXT DEFAULT ''"),
+            ("gateway", "ALTER TABLE payments ADD COLUMN gateway TEXT DEFAULT 'telegram'"),
         ):
             if col not in pcols:
                 try:
@@ -158,6 +132,9 @@ def init_payments_db(db_path: Path | None = None) -> None:
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_prov_charge ON payments(provider_charge_id) WHERE provider_charge_id != ''"
         )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_yk_pid ON payments(yookassa_payment_id) WHERE yookassa_payment_id != ''"
+        )
 
         conn.execute(
             """
@@ -169,10 +146,29 @@ def init_payments_db(db_path: Path | None = None) -> None:
                 amount_units INTEGER NOT NULL,
                 currency TEXT NOT NULL,
                 promo_code TEXT DEFAULT '',
+                duration_days INTEGER NOT NULL DEFAULT 0,
+                provider_payment_id TEXT DEFAULT '',
+                confirmation_url TEXT DEFAULT '',
+                gateway TEXT NOT NULL DEFAULT 'telegram',
                 created_at TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'created'
             )
             """
+        )
+        icols = {r["name"] for r in conn.execute("PRAGMA table_info(pending_invoices)").fetchall()}
+        for col, ddl in (
+            ("duration_days", "ALTER TABLE pending_invoices ADD COLUMN duration_days INTEGER NOT NULL DEFAULT 0"),
+            ("provider_payment_id", "ALTER TABLE pending_invoices ADD COLUMN provider_payment_id TEXT DEFAULT ''"),
+            ("confirmation_url", "ALTER TABLE pending_invoices ADD COLUMN confirmation_url TEXT DEFAULT ''"),
+            ("gateway", "ALTER TABLE pending_invoices ADD COLUMN gateway TEXT NOT NULL DEFAULT 'telegram'"),
+        ):
+            if col not in icols:
+                try:
+                    conn.execute(ddl)
+                except Exception:
+                    pass
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pending_invoices_user_status ON pending_invoices(user_id, status)"
         )
         conn.execute(
             """
@@ -223,6 +219,18 @@ def init_payments_db(db_path: Path | None = None) -> None:
                     pass
 
 
+def _parse_iso_dt(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip())
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=MSK_TZ)
+        return dt.astimezone(MSK_TZ)
+    except ValueError:
+        return None
+
+
 def _extend_subscription_in_conn(
     conn,
     user_id: int,
@@ -230,23 +238,25 @@ def _extend_subscription_in_conn(
     days: int = 0,
     now: datetime | None = None,
     hours: int = 0,
+    preserve_paid_plan_on_trial: bool = False,
 ) -> datetime:
-    """Продлевает подписку внутри уже открытой транзакции (поддерживает days и hours)."""
-    now_dt = now or datetime.now(MSK_TZ)
+    """Продлевает подписку внутри уже открытой транзакции от MAX(current_pro_until, NOW)."""
+    uid = int(user_id)
+    now_dt = (now or datetime.now(MSK_TZ)).astimezone(MSK_TZ)
     row = conn.execute(
-        "SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)
+        "SELECT plan_id, expires_at FROM subscriptions WHERE user_id = ?", (uid,)
     ).fetchone()
     base = now_dt
+    existing_plan = ""
     if row:
-        try:
-            existing_exp = datetime.fromisoformat(row[0])
-            if existing_exp.tzinfo is None:
-                existing_exp = existing_exp.replace(tzinfo=MSK_TZ)
-            if existing_exp > now_dt:
-                base = existing_exp
-        except ValueError:
-            pass
-    new_exp = base + timedelta(days=days, hours=hours)
+        existing_plan = str(row["plan_id"] or "")
+        existing_exp = _parse_iso_dt(row["expires_at"])
+        if existing_exp and existing_exp > now_dt:
+            base = existing_exp
+    final_plan_id = plan_id
+    if preserve_paid_plan_on_trial and existing_plan in PLANS and base > now_dt:
+        final_plan_id = existing_plan
+    new_exp = base + timedelta(days=int(days), hours=int(hours))
     conn.execute(
         """
         INSERT INTO subscriptions (user_id, plan_id, expires_at, updated_at)
@@ -256,7 +266,7 @@ def _extend_subscription_in_conn(
             expires_at = excluded.expires_at,
             updated_at = excluded.updated_at
         """,
-        (user_id, plan_id, new_exp.isoformat(), now_dt.isoformat()),
+        (uid, final_plan_id, new_exp.isoformat(), now_dt.isoformat()),
     )
     return new_exp
 
@@ -265,7 +275,7 @@ def grant_subscription(user_id: int, plan_id: str, days: int, db_path: Path | No
     """Атомарно активирует или продлевает подписку пользователю на указанное число дней/часов."""
     with _conn(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        return _extend_subscription_in_conn(conn, user_id, plan_id, days=days, hours=hours)
+        return _extend_subscription_in_conn(conn, int(user_id), plan_id, days=days, hours=hours)
 
 
 def claim_trial_if_eligible(
@@ -275,24 +285,46 @@ def claim_trial_if_eligible(
     source: str = "start",
     db_path: Path | None = None,
 ) -> tuple[bool, datetime | None]:
-    """Выдаёт бесплатный триал PRO новым пользователям (атомарно, строго 1 раз) и фиксирует окно трипваера."""
-    if not user_id or user_id <= 0:
+    """Выдаёт бесплатный триал PRO новым пользователям (строго 1 раз и никогда не перекрывает платный PRO)."""
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return (False, None)
+    if uid <= 0:
         return (False, None)
     now = datetime.now(MSK_TZ)
     with _conn(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT claimed_at FROM trial_claims WHERE user_id = ?", (user_id,)).fetchone()
+        row = conn.execute("SELECT claimed_at FROM trial_claims WHERE user_id = ?", (uid,)).fetchone()
         if row:
             return (False, None)
-        plan_tag = "referral_24h" if source == "referral_24h" else f"trial_{days}d"
-        exp = _extend_subscription_in_conn(conn, user_id, plan_tag, days=days, hours=hours, now=now)
+        paid_row = conn.execute(
+            "SELECT plan_id, expires_at FROM subscriptions WHERE user_id = ?",
+            (uid,),
+        ).fetchone()
+        if paid_row and str(paid_row["plan_id"] or "") in PLANS:
+            paid_exp = _parse_iso_dt(paid_row["expires_at"])
+            if paid_exp and paid_exp > now:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO trial_claims (user_id, claimed_at, trial_source, trial_expires_at, tripwire_until)
+                    VALUES (?, ?, ?, '', '')
+                    """,
+                    (uid, now.isoformat(), f"{source}_skipped_paid"),
+                )
+                return (False, None)
+
+        plan_tag = "referral_24h" if source == "referral_24h" else ("trial_24h" if days == 0 and hours == 24 else f"trial_{days}d")
+        exp = _extend_subscription_in_conn(
+            conn, uid, plan_tag, days=days, hours=hours, now=now, preserve_paid_plan_on_trial=True
+        )
         tripwire_until = exp + timedelta(hours=24)
         conn.execute(
             """
             INSERT INTO trial_claims (user_id, claimed_at, trial_source, trial_expires_at, tripwire_until)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (user_id, now.isoformat(), source, exp.isoformat(), tripwire_until.isoformat()),
+            (uid, now.isoformat(), source, exp.isoformat(), tripwire_until.isoformat()),
         )
     return (True, exp)
 
@@ -502,7 +534,7 @@ def get_tripwire_info(user_id: int, is_pro_active: bool, db_path: Path | None = 
                 until_dt = until_dt.replace(tzinfo=MSK_TZ)
         except ValueError:
             until_dt = None
-    elif srow and srow["plan_id"] in ("trial_3d", "trial_1d", "referral_24h", "referral_bonus"):
+    elif srow and srow["plan_id"] in ("trial_3d", "trial_1d", "trial_0d", "trial_24h", "referral_24h", "referral_bonus"):
         try:
             exp_dt = datetime.fromisoformat(srow["expires_at"])
             if exp_dt.tzinfo is None:
@@ -525,30 +557,35 @@ def revoke_subscription(user_id: int, db_path: Path | None = None) -> bool:
 
 
 def get_subscription(user_id: int, db_path: Path | None = None) -> dict | None:
-    """Возвращает активную подписку пользователя или None (автоматически игнорирует истёкшие)."""
+    """Возвращает активную подписку пользователя или None (строго в UTC/MSK, без отсечения на 365 днях)."""
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    if uid <= 0:
+        return None
     now = datetime.now(MSK_TZ)
     with _conn(db_path) as conn:
         row = conn.execute(
-            "SELECT plan_id, expires_at FROM subscriptions WHERE user_id = ?", (user_id,)
+            "SELECT plan_id, expires_at FROM subscriptions WHERE user_id = ?", (uid,)
         ).fetchone()
     if not row:
         return None
-    try:
-        exp = datetime.fromisoformat(row["expires_at"])
-        if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=MSK_TZ)
-    except ValueError:
+    exp = _parse_iso_dt(row["expires_at"])
+    if not exp or exp <= now:
         return None
-    if exp <= now:
-        return None
-    rem_sec = max(0.0, (exp - now).total_seconds())
+    rem_sec = max(0.0, (exp.astimezone(UTC_TZ) - now.astimezone(UTC_TZ)).total_seconds())
     rem_days = max(1, int((rem_sec + 86399) // 86400))
+    plan_id = str(row["plan_id"] or "")
+    is_forever = (plan_id == "manual_forever" or rem_days >= 3000)
     return {
-        "plan_id": row["plan_id"],
+        "plan_id": plan_id,
         "expires_at": exp,
+        "expires_ms": int(exp.timestamp() * 1000),
         "expires_iso": exp.isoformat(),
         "expires_str": exp.astimezone(MSK_TZ).strftime("%d.%m.%Y %H:%M МСК"),
         "days_left": rem_days,
+        "is_forever": is_forever,
     }
 
 
@@ -606,14 +643,24 @@ def complete_payment(
     payload: str = "",
     promo_code: str = "",
     db_path: Path | None = None,
+    yookassa_payment_id: str = "",
+    gateway: str = "telegram",
 ) -> dict:
     """
     Атомарно и идемпотентно завершает платёж:
-      1) Проверяет дубликаты по `telegram_charge_id` и `provider_charge_id`.
-      2) Продлевает подписку и фиксирует транзакцию в одной SQLite-транзакции.
-      3) Обновляет статус в `pending_invoices`.
+      1) Строго берёт длительность из авторитетного словаря config.PRO_PLANS (PLANS).
+      2) Проверяет дубликаты по `telegram_charge_id`, `provider_charge_id` и `yookassa_payment_id`.
+      3) Суммирует срок от MAX(current_pro_until, NOW) и фиксирует транзакцию в одной SQLite-транзакции.
+      4) Обновляет статус в `pending_invoices`.
     """
-    plan = PLANS.get(plan_key, {"title": "Premium", "days": 30, "price_rub": 290, "price_stars": 150})
+    uid = int(user_id)
+    if uid <= 0:
+        raise ValueError("Invalid user_id for payment completion")
+    if plan_key not in PLANS:
+        raise ValueError(f"Unknown plan_id: {plan_key}")
+
+    plan = PLANS[plan_key]
+    added_days = int(plan["days"])
     is_xtr = str(currency).upper() == "XTR"
     amt_rub = 0 if is_xtr else int(total_amount_units // 100)
     amt_stars = int(total_amount_units) if is_xtr else 0
@@ -621,41 +668,71 @@ def complete_payment(
     now_str = now.strftime("%Y-%m-%d %H:%M:%S")
     tg_cid = str(telegram_charge_id or "").strip()
     pr_cid = str(provider_charge_id or "").strip()
+    yk_pid = str(yookassa_payment_id or "").strip()
 
     with _conn(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         if tg_cid:
             dup = conn.execute("SELECT id FROM payments WHERE telegram_charge_id = ?", (tg_cid,)).fetchone()
             if dup:
-                sub_row = conn.execute("SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)).fetchone()
-                return {"already_processed": True, "expires_at": datetime.fromisoformat(sub_row[0]) if sub_row else now, "plan": plan}
+                sub_row = conn.execute("SELECT expires_at FROM subscriptions WHERE user_id = ?", (uid,)).fetchone()
+                cur_exp = _parse_iso_dt(sub_row[0]) if sub_row else now
+                return {"already_processed": True, "expires_at": cur_exp or now, "plan": plan, "added_days": added_days}
         if pr_cid:
             dup = conn.execute("SELECT id FROM payments WHERE provider_charge_id = ?", (pr_cid,)).fetchone()
             if dup:
-                sub_row = conn.execute("SELECT expires_at FROM subscriptions WHERE user_id = ?", (user_id,)).fetchone()
-                return {"already_processed": True, "expires_at": datetime.fromisoformat(sub_row[0]) if sub_row else now, "plan": plan}
+                sub_row = conn.execute("SELECT expires_at FROM subscriptions WHERE user_id = ?", (uid,)).fetchone()
+                cur_exp = _parse_iso_dt(sub_row[0]) if sub_row else now
+                return {"already_processed": True, "expires_at": cur_exp or now, "plan": plan, "added_days": added_days}
+        if yk_pid:
+            dup = conn.execute("SELECT id FROM payments WHERE yookassa_payment_id = ?", (yk_pid,)).fetchone()
+            if dup:
+                sub_row = conn.execute("SELECT expires_at FROM subscriptions WHERE user_id = ?", (uid,)).fetchone()
+                cur_exp = _parse_iso_dt(sub_row[0]) if sub_row else now
+                return {"already_processed": True, "expires_at": cur_exp or now, "plan": plan, "added_days": added_days}
 
-        expires_at = _extend_subscription_in_conn(conn, user_id, plan_key, int(plan["days"]), now)
+        prev_row = conn.execute("SELECT expires_at FROM subscriptions WHERE user_id = ?", (uid,)).fetchone()
+        old_pro_until = prev_row[0] if prev_row else ""
+
+        expires_at = _extend_subscription_in_conn(conn, uid, plan_key, added_days, now)
         conn.execute(
             """
             INSERT INTO payments (
                 ts, user_id, username, plan_id, amount_rub, amount_stars,
-                currency, provider_charge_id, telegram_charge_id, promo_code, status
+                currency, provider_charge_id, telegram_charge_id, promo_code,
+                yookassa_payment_id, duration_days, invoice_payload, gateway, status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid')
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid')
             """,
-            (now_str, user_id, username or "", plan_key, amt_rub, amt_stars, currency, pr_cid, tg_cid, promo_code or ""),
+            (
+                now_str, uid, username or "", plan_key, amt_rub, amt_stars,
+                currency, pr_cid, tg_cid, promo_code or "",
+                yk_pid, added_days, (payload or "")[:128], gateway,
+            ),
         )
         if payload:
             conn.execute(
                 "UPDATE pending_invoices SET status = 'paid' WHERE payload = ?",
                 (payload,),
             )
+        if yk_pid:
+            conn.execute(
+                "UPDATE pending_invoices SET status = 'paid' WHERE provider_payment_id = ?",
+                (yk_pid,),
+            )
+
+    pay_ref = yk_pid or pr_cid or tg_cid or payload or "tx"
+    logger.info(
+        "[BILLING] pro_granted payment_id=%s telegram_id=%s plan_id=%s added_days=%s old_pro_until=%s new_pro_until=%s",
+        pay_ref, uid, plan_key, added_days, old_pro_until or "none", expires_at.isoformat(),
+    )
 
     return {
         "already_processed": False,
         "expires_at": expires_at,
+        "old_pro_until": old_pro_until,
         "plan": plan,
+        "added_days": added_days,
         "paid_at": now,
         "amount_rub": amt_rub,
         "amount_stars": amt_stars,
@@ -791,12 +868,15 @@ async def create_invoice_link_api(
     method: str = "rub",
     promo_code: str | None = None,
     user_id: int = 0,
+    db_path: Path | None = None,
 ) -> dict:
-    """Создаёт официальную ссылку на счёт (createInvoiceLink) и регистрирует его в pending_invoices."""
-    pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code, user_id=user_id)
+    """Создаёт официальную ссылку на счёт Telegram (createInvoiceLink) и регистрирует его в pending_invoices."""
+    uid = int(user_id or 0)
+    pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code, user_id=uid, db_path=db_path)
     is_stars = pricing["method"] == "stars"
+    duration_days = int(pricing["days"])
     nonce = secrets.token_hex(4)
-    payload = f"klim_tarot|{plan_key}|{pricing['method']}|{pricing['promo_code']}|{int(user_id or 0)}|{nonce}"[:128]
+    payload = f"klim_tarot|{plan_key}|{pricing['method']}|{pricing['promo_code']}|{uid}|{nonce}"[:128]
 
     title = pricing["title"]
     if pricing["discount_percent"] > 0:
@@ -835,39 +915,49 @@ async def create_invoice_link_api(
             data = await resp.json(content_type=None)
             if not data.get("ok") or not data.get("result"):
                 err_desc = data.get("description") or f"Telegram API HTTP {resp.status}"
-                logger.warning("createInvoiceLink failed (uid=%s, method=%s): %s", user_id, method, err_desc)
+                logger.warning("createInvoiceLink failed (uid=%s, method=%s): %s", uid, method, err_desc)
                 raise RuntimeError(err_desc)
             invoice_url = str(data["result"])
 
     try:
-        with _conn() as conn:
+        with _conn(db_path) as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO pending_invoices (
-                    payload, user_id, plan_id, method, amount_units, currency, promo_code, created_at, status
+                    payload, user_id, plan_id, method, amount_units, currency, promo_code,
+                    duration_days, provider_payment_id, confirmation_url, gateway, created_at, status
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'created')
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'telegram', ?, 'created')
                 """,
                 (
                     payload,
-                    int(user_id or 0),
+                    uid,
                     plan_key,
                     pricing["method"],
                     amount_units,
                     currency,
                     pricing["promo_code"],
+                    duration_days,
+                    invoice_url,
                     datetime.now(MSK_TZ).isoformat(),
                 ),
             )
     except Exception as exc:
         logger.warning("Failed to record pending_invoice: %s", exc)
 
+    logger.info(
+        "[BILLING] payment_created gateway=telegram payment_id=%s telegram_id=%s plan_id=%s duration_days=%s amount_units=%s %s",
+        payload, uid, plan_key, duration_days, amount_units, currency,
+    )
+
     return {
+        "gateway": "telegram",
         "invoiceUrl": invoice_url,
         "invoicePayload": payload,
         "plan": plan_key,
         "title": pricing["title"],
-        "days": pricing["days"],
+        "days": duration_days,
+        "durationDays": duration_days,
         "method": pricing["method"],
         "currency": currency,
         "amount": pricing["final_amount"],
@@ -875,6 +965,265 @@ async def create_invoice_link_api(
         "promoCode": pricing["promo_code"],
         "discountPercent": pricing["discount_percent"],
     }
+
+
+def yookassa_direct_enabled() -> bool:
+    return bool(config.YOOKASSA_SHOP_ID and config.YOOKASSA_SECRET_KEY)
+
+
+def _yookassa_auth_header() -> str:
+    creds = f"{config.YOOKASSA_SHOP_ID}:{config.YOOKASSA_SECRET_KEY}".encode("utf-8")
+    return "Basic " + base64.b64encode(creds).decode("ascii")
+
+
+async def fetch_yookassa_payment(payment_id: str) -> dict | None:
+    """Получает актуальный объект платежа напрямую из ЮKassa API v3 (GET /v3/payments/{id})."""
+    pid = str(payment_id or "").strip()
+    if not pid or not yookassa_direct_enabled():
+        return None
+    url = f"https://api.yookassa.ru/v3/payments/{pid}"
+    headers = {
+        "Authorization": _yookassa_auth_header(),
+        "Accept": "application/json",
+    }
+    timeout = aiohttp.ClientTimeout(total=12)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.get(url, headers=headers) as resp:
+            if resp.status >= 400:
+                logger.warning("[BILLING] yookassa GET /payments/%s HTTP %s", pid, resp.status)
+                return None
+            return await resp.json(content_type=None)
+
+
+async def create_yookassa_payment(
+    plan_key: str,
+    promo_code: str | None = None,
+    user_id: int = 0,
+    db_path: Path | None = None,
+    poster=None,
+) -> dict:
+    """Создаёт прямой платёж в ЮKassa REST API v3 (capture=True + точная metadata) и пишет его в pending_invoices."""
+    uid = int(user_id or 0)
+    if uid <= 0:
+        raise ValueError("Invalid user_id for YooKassa payment")
+    if not yookassa_direct_enabled() and poster is None:
+        raise RuntimeError("Прямые ключи ЮKassa (YOOKASSA_SHOP_ID / YOOKASSA_SECRET_KEY) не настроены.")
+
+    pricing = calculate_plan_price(plan_key, method="rub", promo_code=promo_code, user_id=uid, db_path=db_path)
+    duration_days = int(pricing["days"])
+    amount_rub = int(pricing["final_amount"])
+    amount_units = amount_rub * 100
+    nonce = secrets.token_hex(4)
+    payload = f"klim_tarot|{plan_key}|rub|{pricing['promo_code']}|{uid}|{nonce}"[:128]
+    return_url = config.YOOKASSA_RETURN_URL or config.WEBAPP_URL or "https://t.me/MysticalTarotKlimBot"
+
+    body = {
+        "amount": {"value": f"{amount_rub:.2f}", "currency": "RUB"},
+        "capture": True,
+        "confirmation": {"type": "redirect", "return_url": return_url},
+        "description": f"{pricing['title']} (ID {uid})"[:128],
+        "metadata": {
+            "telegram_id": str(uid),
+            "user_id": str(uid),
+            "plan_id": plan_key,
+            "duration_days": str(duration_days),
+            "promo_code": pricing["promo_code"],
+            "payload": payload,
+        },
+    }
+
+    if poster is not None:
+        yk_data = await poster(body, payload)
+    else:
+        url = "https://api.yookassa.ru/v3/payments"
+        headers = {
+            "Authorization": _yookassa_auth_header(),
+            "Idempotence-Key": payload,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        timeout = aiohttp.ClientTimeout(total=12)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(url, json=body, headers=headers) as resp:
+                yk_data = await resp.json(content_type=None)
+                if resp.status >= 400 or not yk_data.get("id"):
+                    err_desc = yk_data.get("description") or f"YooKassa HTTP {resp.status}"
+                    logger.warning("[BILLING] yookassa create failed uid=%s: %s", uid, err_desc)
+                    raise RuntimeError(err_desc)
+
+    yk_pid = str(yk_data.get("id") or "")
+    conf_url = str(((yk_data.get("confirmation") or {}).get("confirmation_url")) or "")
+    with _conn(db_path) as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO pending_invoices (
+                payload, user_id, plan_id, method, amount_units, currency, promo_code,
+                duration_days, provider_payment_id, confirmation_url, gateway, created_at, status
+            )
+            VALUES (?, ?, ?, 'rub', ?, 'RUB', ?, ?, ?, ?, 'yookassa_direct', ?, 'created')
+            """,
+            (
+                payload, uid, plan_key, amount_units, pricing["promo_code"],
+                duration_days, yk_pid, conf_url, datetime.now(MSK_TZ).isoformat(),
+            ),
+        )
+
+    logger.info(
+        "[BILLING] payment_created gateway=yookassa_direct payment_id=%s telegram_id=%s plan_id=%s duration_days=%s amount_rub=%s",
+        yk_pid, uid, plan_key, duration_days, amount_rub,
+    )
+
+    return {
+        "gateway": "yookassa_direct",
+        "confirmationUrl": conf_url,
+        "invoiceUrl": "",
+        "providerPaymentId": yk_pid,
+        "invoicePayload": payload,
+        "plan": plan_key,
+        "title": pricing["title"],
+        "days": duration_days,
+        "durationDays": duration_days,
+        "method": "rub",
+        "currency": "RUB",
+        "amount": amount_rub,
+        "baseAmount": pricing["base_amount"],
+        "promoCode": pricing["promo_code"],
+        "discountPercent": pricing["discount_percent"],
+    }
+
+
+async def verify_and_finalize_yookassa_payment(
+    payment_id: str,
+    db_path: Path | None = None,
+    fetcher=None,
+) -> dict:
+    """Проверяет платёж через GET /payments/{id}, сверяет сумму/metadata и идемпотентно начисляет PRO."""
+    pid = str(payment_id or "").strip()
+    if not pid:
+        return {"verified": False, "reason": "empty_payment_id"}
+
+    yk_obj = await (fetcher(pid) if fetcher is not None else fetch_yookassa_payment(pid))
+    if not isinstance(yk_obj, dict):
+        return {"verified": False, "reason": "fetch_failed"}
+
+    status = str(yk_obj.get("status") or "").lower()
+    if status != "succeeded" or not bool(yk_obj.get("paid")):
+        return {"verified": False, "reason": f"status_{status or 'unknown'}", "status": status}
+
+    meta = yk_obj.get("metadata") or {}
+    raw_uid = meta.get("telegram_id") or meta.get("user_id") or ""
+    if not str(raw_uid).isdigit() or int(raw_uid) <= 0:
+        logger.warning("[BILLING] yookassa missing telegram_id payment_id=%s", pid)
+        return {"verified": False, "reason": "missing_telegram_id"}
+    uid = int(raw_uid)
+
+    plan_key = str(meta.get("plan_id") or "").strip()
+    if plan_key not in PLANS:
+        logger.warning("[BILLING] yookassa invalid plan_id=%s payment_id=%s", plan_key, pid)
+        return {"verified": False, "reason": "invalid_plan_id"}
+
+    expected_days = int(PLANS[plan_key]["days"])
+    meta_days_raw = str(meta.get("duration_days") or "").strip()
+    if meta_days_raw and meta_days_raw.isdigit() and int(meta_days_raw) != expected_days:
+        logger.warning("[BILLING] yookassa duration mismatch meta=%s plan=%s payment_id=%s", meta_days_raw, expected_days, pid)
+        return {"verified": False, "reason": "duration_mismatch"}
+
+    amt_obj = yk_obj.get("amount") or {}
+    currency = str(amt_obj.get("currency") or "RUB").upper()
+    try:
+        paid_rub_val = float(amt_obj.get("value") or 0)
+    except (TypeError, ValueError):
+        return {"verified": False, "reason": "invalid_amount"}
+    paid_kopecks = int(round(paid_rub_val * 100))
+
+    promo_code = str(meta.get("promo_code") or "").strip()
+    inv_payload = str(meta.get("payload") or "").strip()
+
+    # Сверяемся с pending_invoices или серверным расчётом цены
+    with _conn(db_path) as conn:
+        inv_row = conn.execute(
+            "SELECT user_id, plan_id, amount_units, currency FROM pending_invoices WHERE payload = ? OR provider_payment_id = ?",
+            (inv_payload, pid),
+        ).fetchone()
+    if inv_row:
+        expected_kopecks = int(inv_row["amount_units"])
+        if int(inv_row["user_id"] or 0) not in (0, uid):
+            return {"verified": False, "reason": "uid_mismatch"}
+    else:
+        pricing = calculate_plan_price(plan_key, method="rub", promo_code=promo_code, user_id=uid, db_path=db_path)
+        expected_kopecks = int(pricing["final_amount"]) * 100
+
+    if currency != "RUB" or abs(paid_kopecks - expected_kopecks) > 1:
+        logger.warning(
+            "[BILLING] yookassa amount mismatch payment_id=%s uid=%s got=%s expected=%s",
+            pid, uid, paid_kopecks, expected_kopecks,
+        )
+        return {"verified": False, "reason": "amount_mismatch"}
+
+    ident = database.get_user_identity(uid, db_path=db_path)
+    logger.info("[BILLING] payment_verified gateway=yookassa_direct payment_id=%s telegram_id=%s plan_id=%s", pid, uid, plan_key)
+    res = complete_payment(
+        user_id=uid,
+        username=str(ident.get("username") or ""),
+        plan_key=plan_key,
+        currency="RUB",
+        total_amount_units=paid_kopecks,
+        telegram_charge_id="",
+        provider_charge_id=pid,
+        payload=inv_payload,
+        promo_code=promo_code,
+        db_path=db_path,
+        yookassa_payment_id=pid,
+        gateway="yookassa_direct",
+    )
+    return {"verified": True, "user_id": uid, "plan_key": plan_key, "payment_id": pid, **res}
+
+
+async def process_yookassa_webhook(
+    event_body: dict,
+    db_path: Path | None = None,
+    fetcher=None,
+) -> dict:
+    """Обрабатывает webhook от ЮKassa (`payment.succeeded`) с обязательной верификацией через GET /payments/{id}."""
+    ev_type = str(event_body.get("event") or "").strip()
+    obj = event_body.get("object") or {}
+    pid = str(obj.get("id") or "").strip()
+    logger.info("[BILLING] webhook_received gateway=yookassa event=%s payment_id=%s", ev_type, pid)
+    if ev_type != "payment.succeeded" or not pid:
+        return {"handled": False, "reason": "ignored_event", "event": ev_type}
+    res = await verify_and_finalize_yookassa_payment(pid, db_path=db_path, fetcher=fetcher)
+    return {"handled": bool(res.get("verified")), **res}
+
+
+async def reconcile_user_pending_yookassa(
+    user_id: int,
+    target_payload: str = "",
+    db_path: Path | None = None,
+    fetcher=None,
+) -> list[dict]:
+    """Страховка при задержке вебхука: перепроверяет незавершённые прямые платежи пользователя в ЮKassa API."""
+    if not yookassa_direct_enabled() and fetcher is None:
+        return []
+    uid = int(user_id or 0)
+    if uid <= 0:
+        return []
+    with _conn(db_path) as conn:
+        if target_payload:
+            rows = conn.execute(
+                "SELECT provider_payment_id FROM pending_invoices WHERE user_id = ? AND payload = ? AND gateway = 'yookassa_direct' AND status != 'paid' AND provider_payment_id != ''",
+                (uid, target_payload),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT provider_payment_id FROM pending_invoices WHERE user_id = ? AND gateway = 'yookassa_direct' AND status != 'paid' AND provider_payment_id != '' ORDER BY created_at DESC LIMIT 3",
+                (uid,),
+            ).fetchall()
+    results = []
+    for r in rows:
+        pid = str(r["provider_payment_id"] or "")
+        if pid:
+            results.append(await verify_and_finalize_yookassa_payment(pid, db_path=db_path, fetcher=fetcher))
+    return results
 
 
 def get_invoice_status(payload: str, user_id: int = 0, db_path: Path | None = None) -> dict:
@@ -885,7 +1234,7 @@ def get_invoice_status(payload: str, user_id: int = 0, db_path: Path | None = No
     try:
         with _conn(db_path) as conn:
             row = conn.execute(
-                "SELECT user_id, plan_id, status FROM pending_invoices WHERE payload = ?",
+                "SELECT user_id, plan_id, status, gateway, provider_payment_id FROM pending_invoices WHERE payload = ?",
                 (clean_payload,),
             ).fetchone()
         if not row:
@@ -899,6 +1248,8 @@ def get_invoice_status(payload: str, user_id: int = 0, db_path: Path | None = No
             "paid": st == "paid",
             "status": st,
             "plan": str(row["plan_id"] or ""),
+            "gateway": str(row["gateway"] or "telegram"),
+            "providerPaymentId": str(row["provider_payment_id"] or ""),
         }
     except Exception as exc:
         logger.warning("get_invoice_status error: %s", exc)
@@ -1145,11 +1496,13 @@ def _build_fresh_pro_webapp_url(user_id: int, sub_info: dict | None = None) -> s
     base_url = (config.WEBAPP_URL or "").strip()
     if not base_url:
         return ""
-    ts, sig = auth.sign_webapp_token(user_id)
-    params = ["pro=1", f"uid={int(user_id)}", f"ts={ts}", f"sig={sig}"]
+    uid = int(user_id)
+    ts, sig = auth.sign_webapp_token(uid)
+    params = ["pro=1", f"uid={uid}", f"ts={ts}", f"sig={sig}"]
     if sub_info:
         days_left = int(sub_info.get("days_left") or 0)
-        params.append(f"pdays={9999 if days_left >= 365 else days_left}")
+        is_forever = bool(sub_info.get("is_forever"))
+        params.append(f"pdays={9999 if is_forever else days_left}")
         if sub_info.get("expires_at"):
             params.append(f"pexp={int(sub_info['expires_at'].timestamp())}")
     sep = "&" if "?" in base_url else "?"
@@ -1157,23 +1510,59 @@ def _build_fresh_pro_webapp_url(user_id: int, sub_info: dict | None = None) -> s
 
 
 async def handle_successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Идемпотентно активирует подписку сразу после списания средств (RUB / Stars)."""
+    """Идемпотентно активирует подписку сразу после списания средств (RUB / Stars) со строгой сверкой суммы."""
     payment = update.message.successful_payment
     user = update.effective_user
     payload = payment.invoice_payload or ""
     parsed = _parse_invoice_payload(payload)
-    plan_key = parsed["plan_key"] if parsed["valid"] else "month"
+    if not parsed["valid"]:
+        logger.critical("[BILLING] invalid_payload_on_successful_payment uid=%s payload=%s", user.id, payload)
+        await update.message.reply_text(
+            "⚠️ Не удалось распознать тариф в платеже. Напишите @im_klim и приложите чек."
+        )
+        return
+
+    plan_key = parsed["plan_key"]
+    promo_code = parsed.get("promo_code", "")
+    method = parsed.get("method", "rub")
+    tg_cid = getattr(payment, "telegram_payment_charge_id", "") or ""
+    pr_cid = getattr(payment, "provider_payment_charge_id", "") or ""
     full_name = " ".join(p for p in [getattr(user, "first_name", ""), getattr(user, "last_name", "")] if p).strip()
     try:
-        database.upsert_user(user.id, getattr(user, "username", "") or "", full_name or getattr(user, "first_name", "") or "")
+        database.upsert_user(
+            user.id,
+            username=getattr(user, "username", "") or "",
+            first_name=getattr(user, "first_name", "") or "",
+            last_name=getattr(user, "last_name", "") or "",
+        )
     except Exception:
         pass
 
-    tg_cid = getattr(payment, "telegram_payment_charge_id", "") or ""
-    pr_cid = getattr(payment, "provider_payment_charge_id", "") or ""
-    promo_code = parsed.get("promo_code", "")
-
     try:
+        expected_pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code, user_id=user.id)
+        expected_currency = expected_pricing["currency"]
+        expected_units = expected_pricing["final_amount"] if expected_currency == "XTR" else expected_pricing["final_amount"] * 100
+        # Сверяемся с pending_invoices (на случай, если промокод действовал в момент создания счёта)
+        with _conn() as conn:
+            inv_row = conn.execute(
+                "SELECT amount_units, currency FROM pending_invoices WHERE payload = ?",
+                (payload,),
+            ).fetchone()
+        if inv_row:
+            expected_currency = str(inv_row["currency"] or expected_currency)
+            expected_units = int(inv_row["amount_units"] or expected_units)
+
+        if str(payment.currency).upper() != expected_currency or int(payment.total_amount) != int(expected_units):
+            logger.critical(
+                "[BILLING] amount_mismatch on successful_payment uid=%s plan=%s got=%s %s expected=%s %s",
+                user.id, plan_key, payment.total_amount, payment.currency, expected_units, expected_currency,
+            )
+            await update.message.reply_text(
+                "⚠️ Ошибка сверки суммы платежа. Напишите @im_klim и приложите чек для ручной проверки."
+            )
+            return
+
+        logger.info("[BILLING] payment_verified gateway=telegram payment_id=%s telegram_id=%s plan_id=%s", pr_cid or tg_cid, user.id, plan_key)
         res = complete_payment(
             user_id=user.id,
             username=user.username or "",
@@ -1184,6 +1573,7 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
             provider_charge_id=pr_cid,
             payload=payload,
             promo_code=promo_code,
+            gateway="telegram",
         )
     except Exception as exc:
         logger.critical("CRITICAL: Payment succeeded in Telegram uid=%s charge=%s error=%s",
@@ -1217,7 +1607,7 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
         await notify_owner_payment(
             bot=context.bot,
             user_id=user.id,
-            first_name=full_name or getattr(user, "first_name", "") or "Таролог",
+            first_name=full_name or getattr(user, "first_name", "") or "Аккаунт #" + str(user.id),
             username=getattr(user, "username", "") or "",
             plan=plan,
             currency=payment.currency,
