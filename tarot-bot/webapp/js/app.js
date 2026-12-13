@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=74';
+import * as api from './api-client.js?v=75';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -1005,12 +1005,20 @@ const CloudSync = {
 
       const urlDays = parseInt(params.get('pdays') || '0', 10);
       const urlExp = parseInt(params.get('pexp') || '0', 10);
-      if (urlDays > 0) {
-        localStorage.setItem('klim_tarot_pro_days', String(urlDays));
-        localStorage.setItem('klim_tarot_pro_granted', 'true');
-      }
-      if (urlExp > 0) {
-        localStorage.setItem('klim_tarot_pro_exp', String(urlExp * 1000));
+      const urlExpMs = urlExp > 0 ? urlExp * 1000 : 0;
+      const curExpMs = parseInt(localStorage.getItem('klim_tarot_pro_exp') || '0', 10);
+      const hasSrv = typeof state !== 'undefined' && state?.serverSynced;
+      if (!hasSrv) {
+        if (urlExpMs > curExpMs) {
+          localStorage.setItem('klim_tarot_pro_exp', String(urlExpMs));
+          if (urlDays > 0) {
+            localStorage.setItem('klim_tarot_pro_days', String(urlDays));
+            localStorage.setItem('klim_tarot_pro_granted', 'true');
+          }
+        } else if (urlDays > 0 && curExpMs <= 0) {
+          localStorage.setItem('klim_tarot_pro_days', String(urlDays));
+          localStorage.setItem('klim_tarot_pro_granted', 'true');
+        }
       }
       const refc = parseInt(params.get('refc') || '0', 10);
       const refd = parseInt(params.get('refd') || '0', 10);
@@ -1050,18 +1058,24 @@ const CloudSync = {
                 localStorage.setItem('klim_tarot_shards', String(cloudSh));
                 if (typeof renderShardsUI === 'function') renderShardsUI();
               }
-              if (values.klim_tarot_pro_days) {
+              const srvAlreadySynced = typeof state !== 'undefined' && Boolean(state?.serverSynced);
+              const curExpMs = parseInt(localStorage.getItem('klim_tarot_pro_exp') || '0', 10);
+              const cExp = parseInt(values.klim_tarot_pro_exp || '0', 10);
+              if (!srvAlreadySynced && cExp > curExpMs) {
+                localStorage.setItem('klim_tarot_pro_exp', String(cExp));
+                if (typeof state !== 'undefined' && state) state.proExpiresAt = cExp;
+                if (values.klim_tarot_pro_days) {
+                  const cDays = parseInt(values.klim_tarot_pro_days, 10);
+                  if (cDays > 0) {
+                    localStorage.setItem('klim_tarot_pro_days', String(cDays));
+                    if (typeof state !== 'undefined' && state) state.proDays = cDays;
+                  }
+                }
+              } else if (!srvAlreadySynced && !curExpMs && values.klim_tarot_pro_days) {
                 const cDays = parseInt(values.klim_tarot_pro_days, 10);
                 if (cDays > 0) {
                   localStorage.setItem('klim_tarot_pro_days', String(cDays));
                   if (typeof state !== 'undefined' && state) state.proDays = cDays;
-                }
-              }
-              if (values.klim_tarot_pro_exp) {
-                const cExp = parseInt(values.klim_tarot_pro_exp, 10);
-                if (cExp > 0) {
-                  localStorage.setItem('klim_tarot_pro_exp', String(cExp));
-                  if (typeof state !== 'undefined' && state) state.proExpiresAt = cExp;
                 }
               }
               if (values.klim_tarot_ref_count) {
@@ -1424,16 +1438,18 @@ function checkProAccessFromEnv() {
 
     const urlDays = parseInt(urlParams.get('pdays') || hashParams.get('pdays') || '0', 10);
     const urlExp = parseInt(urlParams.get('pexp') || hashParams.get('pexp') || '0', 10);
+    const urlExpMs = urlExp > 0 ? urlExp * 1000 : 0;
+    const prevExpMs = parseInt(localStorage.getItem('klim_tarot_pro_exp') || '0', 10);
     const isVip = urlParams.get('vip') === '1' || hashParams.get('vip') === '1';
     if (urlDays >= 365 || urlDays === 9999 || isVip) {
       localStorage.setItem('klim_tarot_pro_days', '9999');
       localStorage.setItem('klim_tarot_pro_granted', 'true');
-    } else if (urlDays > 0) {
+    } else if (urlDays > 0 && (urlExpMs >= prevExpMs || prevExpMs <= 0)) {
       localStorage.setItem('klim_tarot_pro_days', String(urlDays));
       localStorage.setItem('klim_tarot_pro_granted', 'true');
     }
-    if (urlExp > 0) {
-      localStorage.setItem('klim_tarot_pro_exp', String(urlExp * 1000));
+    if (urlExpMs > prevExpMs) {
+      localStorage.setItem('klim_tarot_pro_exp', String(urlExpMs));
     }
     const refc = parseInt(urlParams.get('refc') || '0', 10);
     const refd = parseInt(urlParams.get('refd') || '0', 10);
@@ -1748,6 +1764,17 @@ function getRemainingProDays() {
   if (uid === OWNER_TELEGRAM_ID || state.isOwner || state.proDays >= 365 || state.proDays >= 9999) {
     return Infinity;
   }
+  if (state.serverSynced) {
+    if (!state.serverProAccess) return 0;
+    if (state.proExpiresAt && state.proExpiresAt > 0) {
+      const diff = state.proExpiresAt - Date.now();
+      if (diff <= 0) return 0;
+      const days = Math.ceil(diff / 86400000);
+      if (days >= 365) return Infinity;
+      return Math.max(1, days);
+    }
+    return Math.max(1, Number(state.proDays || 0));
+  }
   if (state.proExpiresAt && state.proExpiresAt > 0) {
     const diff = state.proExpiresAt - Date.now();
     if (diff <= 0) return 0;
@@ -1756,6 +1783,19 @@ function getRemainingProDays() {
     return Math.max(1, days);
   }
   return Math.max(0, state.proDays || 0);
+}
+
+function formatProCountdownText(msLeft) {
+  if (!Number.isFinite(msLeft) || msLeft <= 0) return '';
+  const totalSec = Math.floor(msLeft / 1000);
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const hh = String(h).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return d > 0 ? `${d}д ${hh}ч ${mm}м ${ss}с` : `${hh}ч ${mm}м ${ss}с`;
 }
 
 const viewHero = document.getElementById('view-hero');
@@ -3127,6 +3167,7 @@ function updateProDaysUI() {
   // Profile Top Card VIP Box
   const profileVipTag = document.getElementById('profile-vip-tag');
   const profileVipDays = document.getElementById('profile-vip-days');
+  const profileVipCountdown = document.getElementById('profile-vip-countdown');
   const profileExtendBtn = document.getElementById('btn-profile-vip-extend');
 
   if (profileVipTag && profileVipDays) {
@@ -3134,11 +3175,21 @@ function updateProDaysUI() {
       profileVipTag.textContent = '👑 VIP НАВСЕГДА';
       profileVipTag.className = 'profile-vip-tag';
       profileVipDays.textContent = 'Бессрочно';
+      if (profileVipCountdown) profileVipCountdown.classList.add('hidden');
       if (profileExtendBtn) profileExtendBtn.classList.add('hidden');
     } else if (days > 0) {
       profileVipTag.textContent = '⚡ PRO ДОСТУП';
       profileVipTag.className = 'profile-vip-tag';
       profileVipDays.textContent = `Осталось: ${days} дн.`;
+      const remMs = state.proExpiresAt > Date.now() ? (state.proExpiresAt - Date.now()) : 0;
+      if (profileVipCountdown) {
+        if (remMs > 0) {
+          profileVipCountdown.textContent = `⏳ ${formatProCountdownText(remMs)}`;
+          profileVipCountdown.classList.remove('hidden');
+        } else {
+          profileVipCountdown.classList.add('hidden');
+        }
+      }
       if (profileExtendBtn) {
         profileExtendBtn.textContent = '+ Продлить';
         profileExtendBtn.classList.remove('hidden');
@@ -3147,6 +3198,7 @@ function updateProDaysUI() {
       profileVipTag.textContent = 'Базовый доступ';
       profileVipTag.className = 'profile-vip-tag inactive';
       profileVipDays.textContent = '0 дней PRO';
+      if (profileVipCountdown) profileVipCountdown.classList.add('hidden');
       if (profileExtendBtn) {
         profileExtendBtn.textContent = '⚡ Получить PRO';
         profileExtendBtn.classList.remove('hidden');
@@ -6603,7 +6655,10 @@ function updateProfileUI() {
   const uid = resolvedUid ? String(resolvedUid) : 'Гость';
 
   const nameEl = document.getElementById('profile-user-name');
-  if (nameEl) nameEl.textContent = displayName;
+  if (nameEl) {
+    nameEl.textContent = displayName;
+    nameEl.classList.toggle('is-long', displayName.length >= 16);
+  }
 
   const userTagEl = document.getElementById('profile-username');
   if (userTagEl) userTagEl.textContent = username;
@@ -6780,9 +6835,16 @@ async function syncWithServer() {
       state.serverProAccess = Boolean(data.user.isPro);
       state.proDays = Number(data.user.proDays || 0);
       state.proExpiresLabel = data.user.proExpires ? String(data.user.proExpires) : '';
+      const srvExpMs = Number(data.user.proExpiresMs || 0);
       if (state.serverProAccess) {
+        state.proExpiresAt = srvExpMs > 0 ? srvExpMs : 0;
+        CloudSync.set('klim_tarot_pro_days', String(state.proDays));
+        if (srvExpMs > 0) {
+          CloudSync.set('klim_tarot_pro_exp', String(srvExpMs));
+        } else {
+          localStorage.removeItem('klim_tarot_pro_exp');
+        }
         localStorage.setItem('klim_tarot_pro_granted', 'true');
-        localStorage.setItem('klim_tarot_pro_days', String(state.proDays));
         state.isProMode = localStorage.getItem('klim_tarot_pro_mode') !== 'false';
       } else {
         localStorage.removeItem('klim_tarot_pro_granted');
@@ -7027,13 +7089,28 @@ function closeCheckoutSheet() {
   setCheckoutLoading(false);
 }
 
+let _checkoutTimerInterval = null;
+let _profileCountdownInterval = null;
+
+function startProfileLiveCountdown() {
+  if (_profileCountdownInterval) return;
+  _profileCountdownInterval = setInterval(() => {
+    const pv = document.getElementById('profile-vip-countdown');
+    if (!pv || state.currentView !== 'profile') return;
+    if (state.isOwner || state.proDays >= 365 || !state.proExpiresAt || state.proExpiresAt <= Date.now()) return;
+    pv.textContent = `⏳ ${formatProCountdownText(state.proExpiresAt - Date.now())}`;
+  }, 1000);
+}
+startProfileLiveCountdown();
+
 async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
   const pendingOnly = Boolean(opts?.pendingOnly);
-  const wasProBefore = Boolean(state.serverProAccess || (getRemainingProDays() > 0));
+  const prevDays = Math.max(0, Number(getRemainingProDays() === Infinity ? 0 : getRemainingProDays()) || Number(state.proDays || 0));
+  const wasProBefore = Boolean(state.serverProAccess || prevDays > 0);
   showToast(pendingOnly ? '⏳ Проверяем статус платежа...' : '⏳ Проверяем подтверждение платежа на сервере...');
   let verified = false;
   let latestStatus = null;
-  const maxAttempts = pendingOnly ? 8 : 6;
+  const maxAttempts = pendingOnly ? 9 : 8;
   for (let i = 0; i < maxAttempts; i++) {
     try {
       const statusRes = await api.apiPaymentStatus(invoicePayload);
@@ -7044,7 +7121,14 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
       if (confirmed) {
         state.serverSynced = true;
         state.serverProAccess = true;
-        state.proDays = Number(statusRes.proDays || plan.days);
+        state.proDays = Number(statusRes.proDays || (prevDays + plan.days));
+        const paidExpMs = Number(statusRes.proExpiresMs || 0);
+        if (paidExpMs > 0) {
+          state.proExpiresAt = paidExpMs;
+          CloudSync.set('klim_tarot_pro_exp', String(paidExpMs));
+        }
+        if (statusRes.proExpiresAt) state.proExpiresLabel = String(statusRes.proExpiresAt);
+        CloudSync.set('klim_tarot_pro_days', String(state.proDays));
         verified = true;
         break;
       }
@@ -7053,7 +7137,14 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
   }
   await syncWithServer();
   if (verified) {
-    showCheckoutSuccess(plan);
+    showCheckoutSuccess(plan, {
+      prevDays,
+      addedDays: Number(plan.days || 10),
+      totalDays: Math.max(Number(plan.days || 10), Number(state.proDays || 0)),
+      expiresMs: Number(state.proExpiresAt || (Date.now() + Number(plan.days || 10) * 86400000)),
+      expiresLabel: state.proExpiresLabel || '',
+      method: paymentUIState.method,
+    });
   } else if (invoicePayload || pendingOnly) {
     haptic('warning');
     showToast('❌ Оплата не подтверждена. Дни PRO не начислены.');
@@ -7062,14 +7153,66 @@ async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
   }
 }
 
-function showCheckoutSuccess(plan) {
+function showCheckoutSuccess(plan, details = {}) {
   const stepPay = document.getElementById('checkout-step-pay');
   const stepSuccess = document.getElementById('checkout-step-success');
   const subEl = document.getElementById('checkout-success-sub');
+  const badgeEl = document.getElementById('checkout-added-badge');
+  const counterEl = document.getElementById('checkout-success-counter');
+  const timerEl = document.getElementById('checkout-success-timer');
+
+  const addedDays = Number(details.addedDays || plan.days || 10);
+  const totalDays = Number(details.totalDays || state.proDays || addedDays);
+  const prevDays = Math.min(totalDays, Math.max(0, Number(details.prevDays || 0)));
+  const expiresMs = Number(details.expiresMs || state.proExpiresAt || (Date.now() + totalDays * 86400000));
+  const methodTxt = details.method === 'stars' ? '⭐️ Telegram Stars' : '💳 Карта РФ / СБП (ЮKassa)';
+  const expSuffix = details.expiresLabel ? ` · до ${details.expiresLabel}` : '';
 
   stepPay?.classList.add('hidden');
-  stepSuccess?.classList.remove('hidden');
-  if (subEl) subEl.textContent = `${plan.name} · ${plan.daysLabel}`;
+  if (stepSuccess) {
+    stepSuccess.classList.remove('hidden', 'is-animating');
+    void stepSuccess.offsetWidth;
+    stepSuccess.classList.add('is-animating');
+  }
+  if (badgeEl) badgeEl.textContent = `✨ Начислено +${addedDays} дн. PRO`;
+  if (subEl) subEl.textContent = `${plan.name} · ${methodTxt}${expSuffix}`;
+
+  if (counterEl) {
+    const startVal = prevDays;
+    const endVal = totalDays >= 365 ? addedDays : totalDays;
+    const t0 = performance.now();
+    const dur = 850;
+    const stepAnim = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      counterEl.textContent = String(Math.round(startVal + (endVal - startVal) * eased));
+      if (p < 1) requestAnimationFrame(stepAnim);
+    };
+    requestAnimationFrame(stepAnim);
+  }
+
+  if (_checkoutTimerInterval) {
+    clearInterval(_checkoutTimerInterval);
+    _checkoutTimerInterval = null;
+  }
+  const updateTimer = () => {
+    if (!timerEl) return;
+    if (totalDays >= 365 || state.isOwner) {
+      timerEl.textContent = '👑 VIP доступ активен';
+      return;
+    }
+    const rem = Math.max(1000, expiresMs - Date.now());
+    timerEl.textContent = `⏳ Осталось: ${formatProCountdownText(rem)}`;
+  };
+  updateTimer();
+  _checkoutTimerInterval = setInterval(() => {
+    if (!stepSuccess || stepSuccess.classList.contains('hidden')) {
+      clearInterval(_checkoutTimerInterval);
+      _checkoutTimerInterval = null;
+      return;
+    }
+    updateTimer();
+  }, 1000);
 
   localStorage.setItem('klim_tarot_pro_granted', 'true');
   localStorage.setItem('klim_tarot_pro_mode', 'true');

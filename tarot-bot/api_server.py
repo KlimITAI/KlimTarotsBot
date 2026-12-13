@@ -124,18 +124,25 @@ async def _authenticate(request: web.Request, allow_guest: bool = True) -> dict:
     raise web.HTTPUnauthorized(reason="auth_required")
 
 
-def _user_pro_status(uid: int) -> tuple[bool, str | None, int]:
-    """Возвращает (is_pro, expires_at_str, remaining_days). Для владельца — всегда активен."""
+def _user_pro_details(uid: int) -> tuple[bool, str | None, int, int]:
+    """Возвращает (is_pro, expires_at_str, remaining_days, expires_at_ms)."""
     if uid == config.OWNER_TELEGRAM_ID:
-        return True, "Вечный доступ (Владелец)", 9999
+        return True, "Вечный доступ (Владелец)", 9999, 0
     if not uid:
-        return False, None, 0
+        return False, None, 0, 0
 
     sub = payments.get_subscription(uid, config.STATS_DB_PATH)
     if not sub:
-        return False, None, 0
+        return False, None, 0, 0
 
-    return True, str(sub["expires_str"]), int(sub["days_left"])
+    exp_ms = int(sub["expires_at"].timestamp() * 1000) if sub.get("expires_at") else 0
+    return True, str(sub["expires_str"]), int(sub["days_left"]), exp_ms
+
+
+def _user_pro_status(uid: int) -> tuple[bool, str | None, int]:
+    """Возвращает (is_pro, expires_at_str, remaining_days). Для владельца — всегда активен."""
+    is_pro, exp_str, days_left, _ = _user_pro_details(uid)
+    return is_pro, exp_str, days_left
 
 
 # ─── ХЕНДЛЕРЫ ─────────────────────────────────────────────
@@ -162,7 +169,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v74",
+        "version": "v75",
     })
 
 
@@ -174,7 +181,7 @@ async def handle_legacy_sync_state(request: web.Request) -> web.Response:
         return web.json_response({"status": "ok", "pro_days": 0, "is_owner": False})
 
     is_owner = user["is_owner"]
-    is_pro, exp_str, pro_days = _user_pro_status(uid)
+    is_pro, exp_str, pro_days, exp_ms = _user_pro_details(uid)
     wheel = database.get_wheel_and_shards(uid)
 
     return web.json_response({
@@ -183,6 +190,7 @@ async def handle_legacy_sync_state(request: web.Request) -> web.Response:
         "is_forever": is_owner or (pro_days >= 365),
         "pro_days": 9999 if is_owner else pro_days,
         "pro_expires_at": exp_str,
+        "pro_expires_ms": 0 if is_owner else exp_ms,
         "shards": wheel["shards"],
         "bonuses": database.get_active_bonuses(uid),
         "wheel_last": int(time.time() * 1000) - (config.WHEEL_COOLDOWN_SEC * 1000 - wheel["wheel_cooldown_ms"]),
@@ -239,7 +247,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
         pass
 
     period = tarot_engine.get_day_night_period(tz_offset)
-    is_pro, pro_expires, pro_days = _user_pro_status(uid)
+    is_pro, pro_expires, pro_days, pro_expires_ms = _user_pro_details(uid)
     has_full = is_pro or user["is_owner"]
     wheel_info = database.get_wheel_and_shards(uid)
     cooldowns_ms = _effective_cooldowns(uid, is_pro, user["is_owner"])
@@ -322,6 +330,7 @@ async def handle_bootstrap(request: web.Request) -> web.Response:
             "isPro": is_pro,
             "proDays": 9999 if user["is_owner"] else pro_days,
             "proExpires": pro_expires,
+            "proExpiresMs": 0 if user["is_owner"] else pro_expires_ms,
             "isAdmin": uid in config.ADMIN_IDS,
             "shards": wheel_info["shards"],
             "wheelCooldownMs": 0 if user["is_owner"] else wheel_info["wheel_cooldown_ms"],
@@ -1015,13 +1024,14 @@ async def handle_payments_status(request: web.Request) -> web.Response:
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
     payload = (request.query.get("payload") or "").strip()
-    is_pro, exp_str, pro_days = _user_pro_status(uid)
+    is_pro, exp_str, pro_days, exp_ms = _user_pro_details(uid)
     inv_info = payments.get_invoice_status(payload, uid, config.STATS_DB_PATH) if payload else {"paid": False, "status": ""}
     return web.json_response({
         "status": "ok",
         "isPro": is_pro,
         "proDays": 9999 if user["is_owner"] else pro_days,
         "proExpiresAt": exp_str,
+        "proExpiresMs": 0 if user["is_owner"] else exp_ms,
         "invoicePaid": bool(inv_info.get("paid")),
         "invoiceStatus": str(inv_info.get("status") or ""),
     })
@@ -1031,14 +1041,15 @@ async def handle_payments_plans(request: web.Request) -> web.Response:
     """Возвращает каталог тарифов и статус подписки пользователя."""
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
-    is_pro, exp_str, pro_days = _user_pro_status(uid)
+    is_pro, exp_str, pro_days, exp_ms = _user_pro_details(uid)
     auto_promo = payments.get_user_discount_bonus(uid, config.STATS_DB_PATH)
     return web.json_response({
         "status": "ok",
         "plans": payments.PLANS,
         "isPro": is_pro,
-        "proDays": pro_days,
+        "proDays": 9999 if user["is_owner"] else pro_days,
         "proExpiresAt": exp_str,
+        "proExpiresMs": 0 if user["is_owner"] else exp_ms,
         "autoPromo": auto_promo,
         "paymentsEnabled": payments.PAYMENTS_ENABLED,
     })

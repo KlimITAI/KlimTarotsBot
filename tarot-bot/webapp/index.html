@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=74" />
+  <link rel="stylesheet" href="./css/styles.css?v=75" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -415,7 +415,7 @@
                 </div>
                 <div class="bento-meta">
                   <span class="bento-title" style="color: #fef08a;">Тарифы подписки</span>
-                  <span class="bento-sub">От 199 ₽ · 10 дней, месяц, полгода, год</span>
+                  <span class="bento-sub">От 99 ₽ · 10 дней, месяц, полгода, год</span>
                 </div>
               </div>
               <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1243,6 +1243,7 @@
                 <span class="profile-vip-tag" id="profile-vip-tag">👑 VIP</span>
               </div>
               <div class="profile-vip-days-num" id="profile-vip-days">Бессрочно</div>
+              <div class="profile-vip-countdown hidden" id="profile-vip-countdown"></div>
               <button type="button" class="btn-profile-extend" id="btn-profile-vip-extend">Продлить ✦</button>
             </div>
           </div>
@@ -1631,10 +1632,26 @@
 
       <!-- Шаг 2: Успешная оплата -->
       <div id="checkout-step-success" class="checkout-success hidden">
-        <div class="checkout-success-orb">✦</div>
+        <div class="checkout-celebrate-stage" id="checkout-celebrate-stage" aria-hidden="true">
+          <div class="checkout-celebrate-ring"></div>
+          <div class="checkout-orb-pulse"></div>
+          <span class="checkout-spark-dot s1">✦</span>
+          <span class="checkout-spark-dot s2">✧</span>
+          <span class="checkout-spark-dot s3">✨</span>
+          <span class="checkout-spark-dot s4">✦</span>
+          <span class="checkout-spark-dot s5">★</span>
+          <span class="checkout-spark-dot s6">✧</span>
+          <div class="checkout-success-orb">👑</div>
+        </div>
+        <div class="checkout-added-pill" id="checkout-added-badge">+10 дней PRO</div>
         <h3 class="checkout-success-title">PRO активирован</h3>
+        <div class="checkout-days-hero">
+          <span class="checkout-total-days-num" id="checkout-success-counter">10</span>
+          <span class="checkout-total-days-unit">дн. PRO активно</span>
+        </div>
+        <div class="checkout-countdown-pill" id="checkout-success-timer">⏳ Осталось: 10д 00ч 00м 00с</div>
         <p class="checkout-success-sub" id="checkout-success-sub">Доступ открыт</p>
-        <button type="button" class="btn-checkout-pay" id="btn-checkout-done">Готово</button>
+        <button type="button" class="btn-checkout-pay checkout-done-glow" id="btn-checkout-done">✨ Открыть PRO</button>
       </div>
     </div>
   </div>
@@ -1720,6 +1737,6 @@
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
   <audio id="glitch-edit-audio" preload="none" src="./assets/klim-glitch-edit.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=74"></script>
+  <script type="module" src="./js/app.js?v=75"></script>
 </body>
 </html>

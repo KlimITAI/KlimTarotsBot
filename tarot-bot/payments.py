@@ -10,6 +10,7 @@
   • Раздельный учёт выручки в рублях и Telegram Stars.
 """
 
+import html
 import os
 import secrets
 import sqlite3
@@ -19,13 +20,17 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import aiohttp
+import auth
 import config
+import database
 
 from telegram import (
     Update,
     LabeledPrice,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    WebAppInfo,
 )
 from telegram.ext import ContextTypes
 from telegram.constants import ParseMode
@@ -651,6 +656,9 @@ def complete_payment(
         "already_processed": False,
         "expires_at": expires_at,
         "plan": plan,
+        "paid_at": now,
+        "amount_rub": amt_rub,
+        "amount_stars": amt_stars,
         "amount_display": f"{amt_stars} ⭐️" if is_xtr else f"{amt_rub} ₽",
     }
 
@@ -1049,6 +1057,105 @@ async def handle_pre_checkout(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.answer(ok=False, error_message="Временная ошибка проверки платежа. Попробуйте через 5 секунд.")
 
 
+def build_owner_payment_receipt(
+    user_id: int,
+    first_name: str,
+    username: str,
+    plan: dict,
+    currency: str,
+    amount_display: str,
+    expires_at: datetime,
+    paid_at: datetime,
+    telegram_charge_id: str = "",
+    provider_charge_id: str = "",
+    promo_code: str = "",
+    payload: str = "",
+) -> str:
+    """Формирует подробный HTML-чек оплаты для владельца бота (время, метод, тариф, чек)."""
+    is_xtr = str(currency).upper() == "XTR"
+    method_label = "⭐️ Telegram Stars" if is_xtr else "💳 Карта РФ / СБП (ЮKassa)"
+    paid_str = paid_at.astimezone(MSK_TZ).strftime("%d.%m.%Y в %H:%M:%S МСК")
+    exp_str = expires_at.astimezone(MSK_TZ).strftime("%d.%m.%Y %H:%M МСК")
+    safe_name = html.escape((first_name or "Таролог")[:64])
+    clean_uname = (username or "").lstrip("@").strip()
+    uname_part = f" (@{html.escape(clean_uname)})" if clean_uname else " (без @username)"
+    safe_plan = html.escape(str(plan.get("title") or "PRO"))
+    days_added = int(plan.get("days") or 0)
+    promo_line = f"\n🏷 <b>Промокод:</b> <code>{html.escape(promo_code)}</code>" if promo_code else ""
+    tg_cid = html.escape((telegram_charge_id or "—")[:96])
+    pr_cid = html.escape((provider_charge_id or "").strip()[:96])
+    prov_line = f"\n🧾 <b>Чек провайдера (ЮKassa):</b> <code>{pr_cid}</code>" if pr_cid else ""
+    payload_short = html.escape((payload or "")[:96])
+    payload_line = f"\n📦 <b>Счёт:</b> <code>{payload_short}</code>" if payload_short else ""
+
+    return (
+        f"💸 <b>НОВАЯ ОПЛАТА PRO В KLIM TAROT</b>\n\n"
+        f"👤 <b>Покупатель:</b> {safe_name}{uname_part}\n"
+        f"🆔 <b>User ID:</b> <code>{int(user_id)}</code>\n"
+        f"💎 <b>Тариф:</b> {safe_plan} (<b>+{days_added} дн.</b>)\n"
+        f"💰 <b>Сумма:</b> <b>{html.escape(amount_display)}</b>\n"
+        f"💳 <b>Способ:</b> {method_label}{promo_line}\n"
+        f"🕒 <b>Время оплаты:</b> <code>{paid_str}</code>\n"
+        f"⏳ <b>PRO активен до:</b> <code>{exp_str}</code>\n\n"
+        f"🧾 <b>Чек Telegram:</b> <code>{tg_cid}</code>"
+        f"{prov_line}"
+        f"{payload_line}"
+    )
+
+
+async def notify_owner_payment(
+    bot,
+    user_id: int,
+    first_name: str,
+    username: str,
+    plan: dict,
+    currency: str,
+    amount_display: str,
+    expires_at: datetime,
+    paid_at: datetime,
+    telegram_charge_id: str = "",
+    provider_charge_id: str = "",
+    promo_code: str = "",
+    payload: str = "",
+) -> None:
+    """Отправляет владельцу детальное уведомление/чек о каждом успешном платеже."""
+    receipt_html = build_owner_payment_receipt(
+        user_id=user_id,
+        first_name=first_name,
+        username=username,
+        plan=plan,
+        currency=currency,
+        amount_display=amount_display,
+        expires_at=expires_at,
+        paid_at=paid_at,
+        telegram_charge_id=telegram_charge_id,
+        provider_charge_id=provider_charge_id,
+        promo_code=promo_code,
+        payload=payload,
+    )
+    recipients = {int(config.OWNER_TELEGRAM_ID)} | {int(a) for a in getattr(config, "ADMIN_IDS", set()) if a}
+    for admin_id in recipients:
+        try:
+            await bot.send_message(chat_id=admin_id, text=receipt_html, parse_mode=ParseMode.HTML)
+        except Exception as exc:
+            logger.warning("Failed to send payment receipt to admin %s: %s", admin_id, exc)
+
+
+def _build_fresh_pro_webapp_url(user_id: int, sub_info: dict | None = None) -> str:
+    base_url = (config.WEBAPP_URL or "").strip()
+    if not base_url:
+        return ""
+    ts, sig = auth.sign_webapp_token(user_id)
+    params = ["pro=1", f"uid={int(user_id)}", f"ts={ts}", f"sig={sig}"]
+    if sub_info:
+        days_left = int(sub_info.get("days_left") or 0)
+        params.append(f"pdays={9999 if days_left >= 365 else days_left}")
+        if sub_info.get("expires_at"):
+            params.append(f"pexp={int(sub_info['expires_at'].timestamp())}")
+    sep = "&" if "?" in base_url else "?"
+    return f"{base_url}{sep}{'&'.join(params)}"
+
+
 async def handle_successful_payment(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Идемпотентно активирует подписку сразу после списания средств (RUB / Stars)."""
     payment = update.message.successful_payment
@@ -1056,6 +1163,15 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
     payload = payment.invoice_payload or ""
     parsed = _parse_invoice_payload(payload)
     plan_key = parsed["plan_key"] if parsed["valid"] else "month"
+    full_name = " ".join(p for p in [getattr(user, "first_name", ""), getattr(user, "last_name", "")] if p).strip()
+    try:
+        database.upsert_user(user.id, getattr(user, "username", "") or "", full_name or getattr(user, "first_name", "") or "")
+    except Exception:
+        pass
+
+    tg_cid = getattr(payment, "telegram_payment_charge_id", "") or ""
+    pr_cid = getattr(payment, "provider_payment_charge_id", "") or ""
+    promo_code = parsed.get("promo_code", "")
 
     try:
         res = complete_payment(
@@ -1064,31 +1180,70 @@ async def handle_successful_payment(update: Update, context: ContextTypes.DEFAUL
             plan_key=plan_key,
             currency=payment.currency,
             total_amount_units=payment.total_amount,
-            telegram_charge_id=getattr(payment, "telegram_payment_charge_id", ""),
-            provider_charge_id=getattr(payment, "provider_payment_charge_id", ""),
+            telegram_charge_id=tg_cid,
+            provider_charge_id=pr_cid,
             payload=payload,
-            promo_code=parsed.get("promo_code", ""),
+            promo_code=promo_code,
         )
     except Exception as exc:
         logger.critical("CRITICAL: Payment succeeded in Telegram uid=%s charge=%s error=%s",
-                        user.id, getattr(payment, "telegram_payment_charge_id", ""), exc)
+                        user.id, tg_cid, exc)
         await update.message.reply_text(
             "⚠️ Оплата получена, но произошла задержка активации. Напишите @im_klim и приложите чек — подписка будет выдана мгновенно."
         )
         return
 
     if res.get("already_processed"):
-        logger.info("Duplicate successful_payment ignored uid=%s tg_cid=%s",
-                    user.id, getattr(payment, "telegram_payment_charge_id", ""))
+        logger.info("Duplicate successful_payment ignored uid=%s tg_cid=%s", user.id, tg_cid)
         return
 
     plan = res["plan"]
     expires_at = res["expires_at"]
+    paid_at = res.get("paid_at") or datetime.now(MSK_TZ)
+    sub_now = get_subscription(user.id)
+    total_days = int(sub_now["days_left"]) if sub_now else int(plan.get("days") or 0)
+    fresh_url = _build_fresh_pro_webapp_url(user.id, sub_now)
+
+    try:
+        if fresh_url:
+            await context.bot.set_chat_menu_button(
+                chat_id=user.id,
+                menu_button=MenuButtonWebApp(text="🔮 Таро PRO", web_app=WebAppInfo(url=fresh_url)),
+            )
+    except Exception:
+        pass
+
+    try:
+        await notify_owner_payment(
+            bot=context.bot,
+            user_id=user.id,
+            first_name=full_name or getattr(user, "first_name", "") or "Таролог",
+            username=getattr(user, "username", "") or "",
+            plan=plan,
+            currency=payment.currency,
+            amount_display=res["amount_display"],
+            expires_at=expires_at,
+            paid_at=paid_at,
+            telegram_charge_id=tg_cid,
+            provider_charge_id=pr_cid,
+            promo_code=promo_code,
+            payload=payload,
+        )
+    except Exception as exc:
+        logger.warning("Owner payment notification error: %s", exc)
+
+    reply_markup = (
+        InlineKeyboardMarkup([[InlineKeyboardButton("🔮 Открыть KLIM TAROT PRO ✨", web_app=WebAppInfo(url=fresh_url))]])
+        if fresh_url
+        else None
+    )
     await update.message.reply_text(
         f"🎉 *Оплата прошла успешно!*\n\n"
         f"Тариф: *{plan['title']}* ({res['amount_display']})\n"
+        f"Начислено: *+{int(plan.get('days') or 0)} дн. PRO* (всего активно: *{total_days} дн.*)\n"
         f"Доступ активен до: `{expires_at.strftime('%d.%m.%Y %H:%M МСК')}`\n\n"
         f"Все PRO-функции уже открыты в Mini App KLIM TAROT ✨",
+        reply_markup=reply_markup,
         parse_mode=ParseMode.MARKDOWN,
     )
 
