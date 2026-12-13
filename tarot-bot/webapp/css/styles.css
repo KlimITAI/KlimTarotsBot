@@ -9567,7 +9567,7 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 
 .octa-pin {
   position: absolute;
-  transform: translate(-50%, -50%);
+  transform: translate(calc(-50% + var(--fg-x, 0px)), calc(-50% + var(--fg-y, 0px))) scale(var(--pin-scale, 1));
   z-index: 3;
   width: 34px;
   height: 34px;
@@ -9590,7 +9590,7 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 }
 
 .octa-pin:active {
-  transform: translate(-50%, -50%) scale(0.94);
+  --pin-scale: 0.94;
 }
 
 .octa-pin.is-center {
@@ -9616,7 +9616,7 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 }
 
 .octa-pin.is-selected {
-  transform: translate(-50%, -50%) scale(1.18);
+  --pin-scale: 1.18;
   border-color: #fef08a;
   border-width: 2.2px;
   box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.24), 0 0 22px rgba(251, 191, 36, 0.82);
@@ -9803,4 +9803,127 @@ body.glitch-edit-active.glitch-invert-flash .glitch-flash-overlay {
 
 .matrix-pro-lock-cta:active {
   transform: scale(0.96);
+}
+
+/* ==========================================================================
+   V74: iOS 26 SPATIAL 3D DEPTH PARALLAX & GYRO BUTTON (GPU-ONLY)
+   ========================================================================== */
+.bento-grid,
+.matrix-result-area,
+#view-home {
+  perspective: 1100px;
+}
+
+.spatial-3d-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(11, 8, 28, 0.72);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.14s ease;
+}
+
+.spatial-3d-btn:active {
+  transform: scale(0.93);
+}
+
+.spatial-3d-btn.is-active {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.36), rgba(212, 175, 55, 0.28));
+  border-color: rgba(253, 224, 71, 0.76);
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.34);
+}
+
+.spatial-3d-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(251, 191, 36, 0.6);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.spatial-3d-btn.is-active .spatial-3d-dot {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.9);
+}
+
+body:not(.perf-lite):not(.glitch-edit-active) .spatial-card:not(#view-hero) {
+  transform: perspective(960px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) scale(var(--tap-scale, 1));
+  transform-origin: center center;
+}
+
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card,
+body:not(.perf-lite):not(.glitch-edit-active) .modern-hero-banner.spatial-card {
+  overflow: hidden;
+  transition: background 0.2s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card:active {
+  --tap-scale: 0.975;
+}
+
+body:not(.perf-lite):not(.glitch-edit-active) .modern-hero-banner.spatial-card:active {
+  --tap-scale: 0.985;
+}
+
+body:not(.perf-lite):not(.glitch-edit-active) .modern-hero-banner.spatial-card .banner-bg-img,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card .bento-video-bg,
+body:not(.perf-lite):not(.glitch-edit-active) .matrix-octagram-board.spatial-card .matrix-octagram-art,
+body:not(.perf-lite):not(.glitch-edit-active) .spatial-card > .spatial-bg {
+  transform: translate3d(var(--bg-x, 0px), var(--bg-y, 0px), 0) scale(1.13);
+  transition: opacity 0.25s ease;
+}
+
+body:not(.perf-lite):not(.glitch-edit-active) .spatial-card > .spatial-fg,
+body:not(.perf-lite):not(.glitch-edit-active) .modern-hero-banner.spatial-card .banner-content,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card > .bento-icon,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card > .bento-meta,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card > .bento-wide-left,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card > .bento-wide-right,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card > .chevron-icon,
+body:not(.perf-lite):not(.glitch-edit-active) .bento-card.spatial-card > .bento-badge-free {
+  transform: translate3d(var(--fg-x, 0px), var(--fg-y, 0px), 0);
+}
+
+.spatial-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--sheen-x, 50%) var(--sheen-y, 30%),
+    rgba(253, 224, 71, 0.14) 0%,
+    rgba(168, 85, 247, 0.05) 38%,
+    transparent 65%
+  );
+  opacity: var(--sheen-opacity, 0.36);
+}
+
+body.perf-lite .spatial-sheen {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spatial-card,
+  .spatial-bg,
+  .spatial-fg {
+    transform: none !important;
+  }
+  .spatial-sheen {
+    display: none !important;
+  }
 }

@@ -15,6 +15,7 @@ import time
 from urllib.parse import parse_qsl
 
 import config
+import database
 
 
 def sign_webapp_token(uid: int, ts: int | None = None, bot_token: str = "") -> tuple[int, str]:
@@ -123,10 +124,11 @@ def extract_user_from_request(request, bot_token: str = "") -> dict | None:
             u = parsed["user"]
             uid = int(u["id"])
             is_owner = (uid == config.OWNER_TELEGRAM_ID)
+            raw_fname = str(u.get("first_name") or u.get("last_name") or "").strip()
             return {
                 "id": uid,
                 "username": str(u.get("username") or "")[:64],
-                "first_name": str(u.get("first_name") or ("Клим" if is_owner else "Таролог"))[:64],
+                "first_name": (raw_fname or ("Клим" if is_owner else "Таролог"))[:64],
                 "is_owner": is_owner,
                 "verified": True,
             }
@@ -148,10 +150,11 @@ def extract_user_from_request(request, bot_token: str = "") -> dict | None:
         verified_uid = verify_webapp_token(b_uid, b_ts, b_sig, token)
         if verified_uid:
             is_owner = (verified_uid == config.OWNER_TELEGRAM_ID)
+            ident = database.get_user_identity(verified_uid, config.STATS_DB_PATH)
             return {
                 "id": verified_uid,
-                "username": "im_klim" if is_owner else "",
-                "first_name": "Клим" if is_owner else "Таролог",
+                "username": ident["username"] or ("im_klim" if is_owner else ""),
+                "first_name": ident["first_name"] or ("Клим" if is_owner else "Таролог"),
                 "is_owner": is_owner,
                 "verified": True,
             }

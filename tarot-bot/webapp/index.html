@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/styles.css?v=73" />
+  <link rel="stylesheet" href="./css/styles.css?v=74" />
   <!-- Preload Burst SFX & Key Tarot Cards for Instant Zero-Lag Transition -->
   <link rel="preload" href="./assets/transition-burst.mp3" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./assets/cards/m17.webp" as="image" type="image/webp" />
@@ -40,17 +40,18 @@
          VIEW 0: HERO / SPLASH SCREEN (FUSION OF STYLE A + STYLE B)
          Celestial Gold & Constellations (A) + Electric Neon Aura (B)
          ══════════════════════════════════════════════════════════ -->
-    <section id="view-hero" class="view active" aria-label="Главный экран">
+    <section id="view-hero" class="view active spatial-card" data-spatial="view" aria-label="Главный экран">
       <!-- Atmospheric Looping Welcome Animation on Entry -->
-      <video class="hero-bg-video" autoplay loop muted playsinline preload="auto" poster="./assets/cards-space-poster.jpg" aria-hidden="true">
+      <video class="hero-bg-video spatial-bg" autoplay loop muted playsinline preload="auto" poster="./assets/cards-space-poster.jpg" aria-hidden="true">
         <source src="./assets/cards-space-loop.mp4" type="video/mp4" />
       </video>
       <div class="hero-video-veil" aria-hidden="true"></div>
+      <div class="spatial-sheen" aria-hidden="true"></div>
       <!-- Аккуратный авторский логотип в углу при заходе -->
       <div class="hero-brand-watermark" aria-hidden="true" title="KLIM">
         <img src="./assets/klim-logo.png" alt="KLIM" class="hero-brand-logo-img" />
       </div>
-      <div class="hero-container">
+      <div class="hero-container spatial-fg">
         <!-- Style A: Celestial Moon Phases Header -->
         <div class="moon-phases" aria-hidden="true">
           <svg viewBox="0 0 260 28" class="moon-phases-svg">
@@ -263,12 +264,17 @@
           </div>
 
           <!-- Brand Atmospheric Banner (Animated Video replacing static image) -->
-          <div class="modern-hero-banner" id="banner-daily-card">
-            <video class="banner-bg-img" autoplay loop muted playsinline preload="auto" poster="./assets/cards-space-poster.jpg" aria-hidden="true">
+          <div class="modern-hero-banner spatial-card" id="banner-daily-card" data-spatial="hero">
+            <video class="banner-bg-img spatial-bg" autoplay loop muted playsinline preload="auto" poster="./assets/cards-space-poster.jpg" aria-hidden="true">
               <source src="./assets/cards-space-loop.mp4" type="video/mp4" />
             </video>
             <div class="banner-overlay"></div>
-            <div class="banner-content">
+            <div class="spatial-sheen" aria-hidden="true"></div>
+            <button type="button" class="spatial-3d-btn" id="btn-spatial-3d" aria-pressed="false" title="Включить 3D-глубину по наклону телефона">
+              <span class="spatial-3d-dot" aria-hidden="true"></span>
+              <span id="spatial-3d-label">3D</span>
+            </button>
+            <div class="banner-content spatial-fg">
               <div class="banner-badge" id="daily-status-badge">🌗 КАРТА ДНЯ И НОЧИ</div>
               <h2 class="banner-title" id="daily-banner-title">Карта дня и ночи</h2>
               <p class="banner-desc" id="daily-banner-desc">Днём — послание дня, ночью — карта этой ночи (по вашему времени)</p>
@@ -287,11 +293,12 @@
             <h3>Быстрый доступ</h3>
           </div>
           <div class="bento-grid">
-            <button class="bento-card bento-accent-cyan bento-has-video" data-nav="oracle">
+            <button class="bento-card bento-accent-cyan bento-has-video spatial-card" data-nav="oracle" data-spatial="menu">
               <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" aria-hidden="true">
                 <source src="./assets/bg-oracle.mp4" type="video/mp4" />
               </video>
               <div class="bento-video-overlay"></div>
+              <div class="spatial-sheen" aria-hidden="true"></div>
               <div class="bento-icon icon-cyan">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <path d="M12 3v18M4 9l8-6 8 6M6 15l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -303,11 +310,12 @@
               </div>
             </button>
 
-            <button class="bento-card bento-accent-magenta bento-has-video" data-nav="friend">
+            <button class="bento-card bento-accent-magenta bento-has-video spatial-card" data-nav="friend" data-spatial="menu">
               <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" aria-hidden="true">
                 <source src="./assets/bg-friend.mp4" type="video/mp4" />
               </video>
               <div class="bento-video-overlay"></div>
+              <div class="spatial-sheen" aria-hidden="true"></div>
               <div class="bento-icon icon-magenta">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z" stroke-linecap="round" stroke-linejoin="round"/>
@@ -319,11 +327,12 @@
               </div>
             </button>
 
-            <button class="bento-card bento-wide bento-accent-gold bento-has-video" data-nav="spreads">
+            <button class="bento-card bento-wide bento-accent-gold bento-has-video spatial-card" data-nav="spreads" data-spatial="menu">
               <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" poster="./assets/spreads-poster.jpg" aria-hidden="true">
                 <source src="./assets/bg-spreads.mp4" type="video/mp4" />
               </video>
               <div class="bento-video-overlay" aria-hidden="true"></div>
+              <div class="spatial-sheen" aria-hidden="true"></div>
               <div class="bento-wide-left">
                 <div class="bento-icon icon-gold">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -339,11 +348,12 @@
               <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
 
-            <button class="bento-card bento-wide bento-accent-purple bento-has-video" data-nav="matrix" id="home-btn-matrix">
+            <button class="bento-card bento-wide bento-accent-purple bento-has-video spatial-card" data-nav="matrix" id="home-btn-matrix" data-spatial="menu">
               <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" poster="./assets/matrix-poster.jpg" aria-hidden="true">
                 <source src="./assets/bg-matrix.mp4" type="video/mp4" />
               </video>
               <div class="bento-video-overlay" aria-hidden="true"></div>
+              <div class="spatial-sheen" aria-hidden="true"></div>
               <div class="bento-wide-left">
                 <div class="bento-icon icon-purple">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -363,11 +373,12 @@
               </div>
             </button>
 
-            <button class="bento-card bento-accent-rose bento-has-video" data-nav="compat">
+            <button class="bento-card bento-accent-rose bento-has-video spatial-card" data-nav="compat" data-spatial="menu">
               <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" aria-hidden="true">
                 <source src="./assets/bg-compat.mp4" type="video/mp4" />
               </video>
               <div class="bento-video-overlay"></div>
+              <div class="spatial-sheen" aria-hidden="true"></div>
               <div class="bento-icon icon-rose">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <path d="M12 21s-6.5-4.35-9-8.5C1.2 9.5 2.5 5.5 6 4.7c2-.5 4 .5 6 2.6 2-2.1 4-3.1 6-2.6 3.5.8 4.8 4.8 3 7.8-2.5 4.15-9 8.5-9 8.5z" stroke-linejoin="round"/>
@@ -379,11 +390,12 @@
               </div>
             </button>
 
-            <button class="bento-card bento-accent-psych bento-has-video" data-nav="psychology">
+            <button class="bento-card bento-accent-psych bento-has-video spatial-card" data-nav="psychology" data-spatial="menu">
               <video class="bento-video-bg" autoplay loop muted playsinline preload="auto" aria-hidden="true">
                 <source src="./assets/bg-psych.mp4" type="video/mp4" />
               </video>
               <div class="bento-video-overlay"></div>
+              <div class="spatial-sheen" aria-hidden="true"></div>
               <div class="bento-icon icon-psych">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <path d="M12 3c-3.2 0-5.8 2.4-6 5.5-.1 1.6.5 3.1 1.5 4.2.9 1 1.5 2.2 1.5 3.6V17h6v-.7c0-1.4.6-2.6 1.5-3.6 1-1.1 1.6-2.6 1.5-4.2-.2-3.1-2.8-5.5-6-5.5z" stroke-linejoin="round"/>
@@ -396,7 +408,7 @@
               </div>
             </button>
 
-            <button class="bento-card bento-wide bento-accent-gold" data-nav="plans" style="border-color: rgba(250, 204, 21, 0.45); background: linear-gradient(135deg, rgba(250, 204, 21, 0.12), rgba(24, 21, 50, 0.88));">
+            <button class="bento-card bento-wide bento-accent-gold spatial-card" data-nav="plans" data-spatial="menu" style="border-color: rgba(250, 204, 21, 0.45); background: linear-gradient(135deg, rgba(250, 204, 21, 0.12), rgba(24, 21, 50, 0.88));">
               <div class="bento-wide-left">
                 <div class="bento-icon icon-gold">
                   <span style="font-size:20px;">💎</span>
@@ -410,7 +422,7 @@
             </button>
 
             <!-- 🎡 Bento Card: Колесо Фортуны -->
-            <button class="bento-card bento-wide bento-accent-gold" data-nav="fortune" style="border-color: rgba(250, 204, 21, 0.5); background: radial-gradient(circle at top left, rgba(250, 204, 21, 0.18), rgba(24, 21, 50, 0.95));">
+            <button class="bento-card bento-wide bento-accent-gold spatial-card" data-nav="fortune" data-spatial="menu" style="border-color: rgba(250, 204, 21, 0.5); background: radial-gradient(circle at top left, rgba(250, 204, 21, 0.18), rgba(24, 21, 50, 0.95));">
               <div class="bento-wide-left">
                 <div class="bento-icon icon-gold">
                   <span style="font-size:22px;">🎡</span>
@@ -424,7 +436,7 @@
             </button>
 
             <!-- 💌 Bento Card: Пригласить друзей -->
-            <button class="bento-card bento-wide bento-accent-magenta" data-nav="invite" style="border-color: rgba(224, 64, 251, 0.4); background: radial-gradient(circle at top left, rgba(224, 64, 251, 0.16), rgba(24, 21, 50, 0.95));">
+            <button class="bento-card bento-wide bento-accent-magenta spatial-card" data-nav="invite" data-spatial="menu" style="border-color: rgba(224, 64, 251, 0.4); background: radial-gradient(circle at top left, rgba(224, 64, 251, 0.16), rgba(24, 21, 50, 0.95));">
               <div class="bento-wide-left">
                 <div class="bento-icon icon-magenta">
                   <span style="font-size:22px;">💌</span>
@@ -1215,10 +1227,10 @@
               </div>
               <div class="profile-user-info">
                 <div class="profile-name-row">
-                  <h2 class="profile-user-name" id="profile-user-name">Путник</h2>
+                  <h2 class="profile-user-name" id="profile-user-name">Таролог</h2>
                   <span class="profile-owner-tag hidden" id="profile-owner-tag">👑 СОЗДАТЕЛЬ</span>
                 </div>
-                <div class="profile-username" id="profile-username">@tarot_user</div>
+                <div class="profile-username" id="profile-username">Telegram профиль</div>
                 <div class="profile-id-pill" id="profile-id-pill">
                   <span>ID: </span><span id="profile-user-id">...</span>
                 </div>
@@ -1708,6 +1720,6 @@
   <audio id="snd-transition-burst" preload="auto" src="./assets/transition-burst.mp3" style="display:none;"></audio>
   <audio id="glitch-edit-audio" preload="none" src="./assets/klim-glitch-edit.mp3" style="display:none;"></audio>
 
-  <script type="module" src="./js/app.js?v=73"></script>
+  <script type="module" src="./js/app.js?v=74"></script>
 </body>
 </html>

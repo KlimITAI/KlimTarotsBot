@@ -11,6 +11,7 @@
 """
 
 import os
+import secrets
 import sqlite3
 import logging
 from contextlib import contextmanager
@@ -786,7 +787,8 @@ async def create_invoice_link_api(
     """Создаёт официальную ссылку на счёт (createInvoiceLink) и регистрирует его в pending_invoices."""
     pricing = calculate_plan_price(plan_key, method=method, promo_code=promo_code, user_id=user_id)
     is_stars = pricing["method"] == "stars"
-    payload = f"klim_tarot|{plan_key}|{pricing['method']}|{pricing['promo_code']}|{int(user_id or 0)}"[:128]
+    nonce = secrets.token_hex(4)
+    payload = f"klim_tarot|{plan_key}|{pricing['method']}|{pricing['promo_code']}|{int(user_id or 0)}|{nonce}"[:128]
 
     title = pricing["title"]
     if pricing["discount_percent"] > 0:
@@ -854,6 +856,7 @@ async def create_invoice_link_api(
 
     return {
         "invoiceUrl": invoice_url,
+        "invoicePayload": payload,
         "plan": plan_key,
         "title": pricing["title"],
         "days": pricing["days"],
@@ -864,6 +867,34 @@ async def create_invoice_link_api(
         "promoCode": pricing["promo_code"],
         "discountPercent": pricing["discount_percent"],
     }
+
+
+def get_invoice_status(payload: str, user_id: int = 0, db_path: Path | None = None) -> dict:
+    """Возвращает фактический статус конкретного счёта из pending_invoices (created | paid | not_found)."""
+    clean_payload = (payload or "").strip()[:128]
+    if not clean_payload:
+        return {"found": False, "paid": False, "status": ""}
+    try:
+        with _conn(db_path) as conn:
+            row = conn.execute(
+                "SELECT user_id, plan_id, status FROM pending_invoices WHERE payload = ?",
+                (clean_payload,),
+            ).fetchone()
+        if not row:
+            return {"found": False, "paid": False, "status": "not_found"}
+        inv_uid = int(row["user_id"] or 0)
+        if user_id and inv_uid and inv_uid != int(user_id):
+            return {"found": False, "paid": False, "status": "forbidden"}
+        st = str(row["status"] or "created")
+        return {
+            "found": True,
+            "paid": st == "paid",
+            "status": st,
+            "plan": str(row["plan_id"] or ""),
+        }
+    except Exception as exc:
+        logger.warning("get_invoice_status error: %s", exc)
+        return {"found": False, "paid": False, "status": "error"}
 
 
 # ─────────────────────────────────────────────────────────

@@ -253,8 +253,10 @@ def upsert_user(
     db_path: Path | None = None,
 ) -> None:
     now_iso = datetime.now(config.MSK_TZ).isoformat()
-    clean_username = (username or "").lstrip("@")
-    clean_first_name = first_name or "Без имени"
+    clean_username = (username or "").lstrip("@").strip()
+    raw_first = (first_name or "").strip()
+    placeholder_names = {"Без имени", "Гость", "Таролог", "Путник"}
+    clean_first_name = "" if raw_first in placeholder_names else raw_first
 
     with get_conn(db_path) as conn:
         conn.execute(
@@ -263,12 +265,37 @@ def upsert_user(
             VALUES (?, ?, ?, ?, ?, 1)
             ON CONFLICT(user_id) DO UPDATE SET
                 username = CASE WHEN excluded.username != '' THEN excluded.username ELSE users.username END,
-                first_name = CASE WHEN excluded.first_name != '' THEN excluded.first_name ELSE users.first_name END,
+                first_name = CASE
+                    WHEN excluded.first_name NOT IN ('', 'Без имени', 'Гость', 'Таролог', 'Путник')
+                    THEN excluded.first_name
+                    ELSE users.first_name
+                END,
                 last_seen = excluded.last_seen,
                 total_events = users.total_events + 1
             """,
-            (user_id, clean_username, clean_first_name, now_iso, now_iso),
+            (user_id, clean_username, clean_first_name or "Без имени", now_iso, now_iso),
         )
+
+
+def get_user_identity(user_id: int, db_path: Path | None = None) -> dict[str, str]:
+    """Возвращает сохранённые Telegram username и first_name без служебных заглушек."""
+    if not user_id:
+        return {"username": "", "first_name": ""}
+    try:
+        with get_conn(db_path) as conn:
+            row = conn.execute(
+                "SELECT username, first_name FROM users WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if not row:
+            return {"username": "", "first_name": ""}
+        uname = str(row["username"] or "").lstrip("@").strip()
+        fname = str(row["first_name"] or "").strip()
+        if fname in {"Без имени", "Гость", "Таролог", "Путник"}:
+            fname = ""
+        return {"username": uname[:64], "first_name": fname[:64]}
+    except Exception:
+        return {"username": "", "first_name": ""}
 
 
 def log_user_event(

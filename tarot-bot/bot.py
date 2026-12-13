@@ -896,7 +896,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=73"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=74"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -1828,9 +1828,10 @@ async def cmd_unpro(update: Update, context: ContextTypes.DEFAULT_TYPE):
     target_uid = int(context.args[0])
     removed = payments.revoke_subscription(target_uid, STATS_DB_PATH)
     try:
+        reset_url = get_user_webapp_url(target_uid) or WEBAPP_URL
         await context.bot.set_chat_menu_button(
             chat_id=target_uid,
-            menu_button=MenuButtonWebApp(text="🔮 Таро", web_app=WebAppInfo(url=WEBAPP_URL)),
+            menu_button=MenuButtonWebApp(text="🔮 Таро", web_app=WebAppInfo(url=reset_url)),
         )
     except Exception:
         pass

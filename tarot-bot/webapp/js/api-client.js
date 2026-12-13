@@ -211,8 +211,9 @@ export function apiGetPaymentPlans() {
   return request('GET', '/api/payments/plans');
 }
 
-export function apiPaymentStatus() {
-  return request('GET', '/api/payments/status');
+export function apiPaymentStatus(payload = '') {
+  const qs = payload ? `?payload=${encodeURIComponent(String(payload))}` : '';
+  return request('GET', `/api/payments/status${qs}`);
 }
 
 export function apiCheckPromo(code) {

@@ -7,7 +7,7 @@ import {
   calculateCompatibility,
   calculateAdvancedCompatibility,
 } from './zodiac-data.js?v=59';
-import * as api from './api-client.js?v=73';
+import * as api from './api-client.js?v=74';
 
 const BOT_INVITE_URL = 'https://t.me/MysticalTarotKlimBot';
 const DEFAULT_SHARE_CTA =
@@ -1273,12 +1273,64 @@ function saveReadingToHistory(reading) {
 
 const OWNER_TELEGRAM_ID = 7446803539;
 
+function _parseTgWebAppDataUser() {
+  try {
+    const hash = window.location.hash || '';
+    const m = hash.match(/tgWebAppData=([^&]+)/);
+    if (m && m[1]) {
+      const decoded = decodeURIComponent(m[1]);
+      const sp = new URLSearchParams(decoded);
+      const userStr = sp.get('user');
+      if (userStr) {
+        const parsed = JSON.parse(userStr);
+        if (parsed && (parsed.id || parsed.first_name)) return parsed;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+const USER_SCOPED_STORAGE_KEYS = [
+  'klim_tarot_pro_days',
+  'klim_tarot_pro_granted',
+  'klim_tarot_pro_exp',
+  'klim_tarot_pro_mode',
+  'klim_tarot_shards',
+  'klim_tarot_history',
+  'klim_tarot_daily_local',
+  'klim_tarot_gift_claimed',
+  'klim_tarot_wheel_last',
+  'klim_tarot_item_shadow_exp',
+  'klim_tarot_item_elements_exp',
+  'klim_tarot_ref_count',
+  'klim_tarot_ref_bonus',
+  'klim_tarot_fortune_history',
+  'klim_tarot_matrix_last',
+];
+
+function _syncAccountScope(numId) {
+  if (!numId || isNaN(numId)) return;
+  try {
+    const nextStr = String(numId);
+    const prevStr = localStorage.getItem('klim_tarot_uid');
+    if (prevStr && prevStr !== nextStr) {
+      USER_SCOPED_STORAGE_KEYS.forEach((k) => {
+        try { localStorage.removeItem(k); } catch (_) {}
+      });
+    }
+    localStorage.setItem('klim_tarot_uid', nextStr);
+    if (typeof state !== 'undefined' && state) {
+      state.isOwner = (numId === OWNER_TELEGRAM_ID);
+    }
+  } catch (_) {}
+}
+
 function getTelegramUserId() {
   try {
     const u = window.Telegram?.WebApp?.initDataUnsafe?.user;
     if (u && u.id) {
       const numId = Number(u.id);
-      localStorage.setItem('klim_tarot_uid', String(numId));
+      _syncAccountScope(numId);
       return numId;
     }
     const raw = window.Telegram?.WebApp?.initData || '';
@@ -1289,10 +1341,16 @@ function getTelegramUserId() {
         const parsed = JSON.parse(userStr);
         if (parsed.id) {
           const numId = Number(parsed.id);
-          localStorage.setItem('klim_tarot_uid', String(numId));
+          _syncAccountScope(numId);
           return numId;
         }
       }
+    }
+    const hashUser = _parseTgWebAppDataUser();
+    if (hashUser && hashUser.id) {
+      const numId = Number(hashUser.id);
+      _syncAccountScope(numId);
+      return numId;
     }
     const urlParams = new URLSearchParams(window.location.search);
     const hash = window.location.hash || '';
@@ -1300,8 +1358,11 @@ function getTelegramUserId() {
     const qUid = urlParams.get('uid') || hashParams.get('uid');
     if (qUid && !isNaN(Number(qUid))) {
       const numId = Number(qUid);
-      localStorage.setItem('klim_tarot_uid', String(numId));
+      _syncAccountScope(numId);
       return numId;
+    }
+    if (typeof state !== 'undefined' && state?.serverUser?.id) {
+      return Number(state.serverUser.id);
     }
     const cached = localStorage.getItem('klim_tarot_uid');
     if (cached && !isNaN(Number(cached))) {
@@ -1314,15 +1375,20 @@ function getTelegramUserId() {
 function getTelegramUser() {
   try {
     const u = window.Telegram?.WebApp?.initDataUnsafe?.user;
-    if (u && (u.first_name || u.id)) return u;
+    if (u && (u.first_name || u.username || u.id)) return u;
     const raw = window.Telegram?.WebApp?.initData || '';
     if (raw) {
       const sp = new URLSearchParams(raw);
       const userStr = sp.get('user');
       if (userStr) {
         const parsed = JSON.parse(userStr);
-        if (parsed && (parsed.first_name || parsed.id)) return parsed;
+        if (parsed && (parsed.first_name || parsed.username || parsed.id)) return parsed;
       }
+    }
+    const hashUser = _parseTgWebAppDataUser();
+    if (hashUser && (hashUser.first_name || hashUser.username || hashUser.id)) return hashUser;
+    if (typeof state !== 'undefined' && state?.serverUser && state.serverUser.id) {
+      return state.serverUser;
     }
     const uid = getTelegramUserId();
     if (uid === OWNER_TELEGRAM_ID) {
@@ -1439,6 +1505,7 @@ const state = {
   finalizeBusy: false,
   serverSynced: false,
   serverProAccess: false,
+  serverUser: null,
   serverHistory: null,
   serverLeaderboard: null,
   serverDaily: null,
@@ -1872,6 +1939,10 @@ function navigateTo(viewName, { push = true } = {}) {
   if (viewName === 'matrix') {
     trackFunnelStep('matrix_opened', 'view');
     if (typeof refreshMatrixQuotaUI === 'function') refreshMatrixQuotaUI();
+  }
+  if (typeof scheduleSpatialTick === 'function') {
+    refreshSpatialCache();
+    scheduleSpatialTick();
   }
   if (viewName === 'plans') {
     trackFunnelStep('paywall_opened', 'plans_view');
@@ -4168,7 +4239,10 @@ function bindEvents() {
   });
 
   // Home daily banner
-  document.getElementById('banner-daily-card').addEventListener('click', openDailyCardReading);
+  document.getElementById('banner-daily-card')?.addEventListener('click', (e) => {
+    if (e?.target?.closest?.('#btn-spatial-3d')) return;
+    openDailyCardReading();
+  });
 
   // Generic [data-nav] buttons
   document.querySelectorAll('[data-nav]').forEach((el) => {
@@ -6517,10 +6591,16 @@ function updateProfileUI() {
   const proDays = (typeof getRemainingProDays === 'function') ? getRemainingProDays() : 0;
 
   // Name, Username & ID
-  let displayName = user?.first_name || (isOwner ? 'Клим' : 'Путник');
-  if (user?.last_name) displayName += ` ${user.last_name}`;
-  const username = user?.username ? `@${user.username}` : (isOwner ? '@im_klim' : '@user');
-  const uid = user?.id || (isOwner ? OWNER_TELEGRAM_ID : '7446803539');
+  const resolvedUid = user?.id || getTelegramUserId();
+  const rawFirst = String(user?.first_name || '').trim();
+  const cleanFirst = ['Путник', 'Таролог', 'Гость', 'Без имени'].includes(rawFirst) ? '' : rawFirst;
+  const cleanUser = String(user?.username || '').replace(/^@/, '').trim();
+  let displayName = cleanFirst || (isOwner ? 'Клим' : (cleanUser ? `@${cleanUser}` : 'Таролог'));
+  if (user?.last_name && cleanFirst) displayName += ` ${user.last_name}`;
+  const username = cleanUser
+    ? `@${cleanUser}`
+    : (isOwner ? '@im_klim' : (resolvedUid ? `ID ${resolvedUid}` : 'Telegram профиль'));
+  const uid = resolvedUid ? String(resolvedUid) : 'Гость';
 
   const nameEl = document.getElementById('profile-user-name');
   if (nameEl) nameEl.textContent = displayName;
@@ -6683,6 +6763,19 @@ async function syncWithServer() {
     if (!data || data.status !== 'ok') return;
     state.serverSynced = true;
     if (data.user) {
+      const srvUid = Number(data.user.id || 0);
+      if (srvUid > 0) {
+        _syncAccountScope(srvUid);
+        const rawSrvFirst = String(data.user.firstName || '').trim();
+        const rawSrvUser = String(data.user.username || '').replace(/^@/, '').trim();
+        state.serverUser = {
+          id: srvUid,
+          first_name: ['Путник', 'Таролог', 'Гость', 'Без имени'].includes(rawSrvFirst) ? '' : rawSrvFirst,
+          username: rawSrvUser,
+        };
+        const refInput = document.getElementById('input-referral-link');
+        if (refInput) refInput.value = `https://t.me/MysticalTarotKlimBot?start=ref_${srvUid}`;
+      }
       state.isOwner = Boolean(data.user.isOwner);
       state.serverProAccess = Boolean(data.user.isPro);
       state.proDays = Number(data.user.proDays || 0);
@@ -6934,13 +7027,21 @@ function closeCheckoutSheet() {
   setCheckoutLoading(false);
 }
 
-async function confirmPaymentWithServer(plan) {
-  showToast('⏳ Проверяем подтверждение платежа на сервере...');
+async function confirmPaymentWithServer(plan, invoicePayload = '', opts = {}) {
+  const pendingOnly = Boolean(opts?.pendingOnly);
+  const wasProBefore = Boolean(state.serverProAccess || (getRemainingProDays() > 0));
+  showToast(pendingOnly ? '⏳ Проверяем статус платежа...' : '⏳ Проверяем подтверждение платежа на сервере...');
   let verified = false;
-  for (let i = 0; i < 6; i++) {
+  let latestStatus = null;
+  const maxAttempts = pendingOnly ? 8 : 6;
+  for (let i = 0; i < maxAttempts; i++) {
     try {
-      const statusRes = await api.apiPaymentStatus();
-      if (statusRes?.isPro) {
+      const statusRes = await api.apiPaymentStatus(invoicePayload);
+      latestStatus = statusRes;
+      const confirmed = invoicePayload
+        ? (statusRes?.invoicePaid === true)
+        : (Boolean(statusRes?.isPro) && !wasProBefore);
+      if (confirmed) {
         state.serverSynced = true;
         state.serverProAccess = true;
         state.proDays = Number(statusRes.proDays || plan.days);
@@ -6948,13 +7049,16 @@ async function confirmPaymentWithServer(plan) {
         break;
       }
     } catch (_) {}
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 950));
   }
   await syncWithServer();
   if (verified) {
     showCheckoutSuccess(plan);
+  } else if (invoicePayload || pendingOnly) {
+    haptic('warning');
+    showToast('❌ Оплата не подтверждена. Дни PRO не начислены.');
   } else {
-    showToast('Платеж принят Telegram. Обновите экран через несколько секунд, если PRO ещё не появился.');
+    showToast('Платеж проверяется Telegram. Обновите экран через несколько секунд, если PRO ещё не появился.');
   }
 }
 
@@ -7008,12 +7112,19 @@ async function startInAppPayment() {
 
     if (res?.invoiceUrl && typeof tg?.openInvoice === 'function') {
       setCheckoutLoading(false);
+      const invPayload = String(res.invoicePayload || '');
       tg.openInvoice(res.invoiceUrl, (status) => {
         if (status === 'paid') {
-          confirmPaymentWithServer(plan);
+          confirmPaymentWithServer(plan, invPayload);
+        } else if (status === 'pending') {
+          confirmPaymentWithServer(plan, invPayload, { pendingOnly: true });
         } else if (status === 'failed') {
+          trackFunnelStep('payment_failed', `${planKey}:${method}`);
           haptic('error');
-          showToast('Оплата не прошла. Попробуйте снова.');
+          showToast('❌ Оплата не прошла — средства не списаны, PRO не начислен.');
+        } else {
+          haptic('light');
+          showToast('Оплата отменена. Дни PRO не начислены.');
         }
       });
       return;
@@ -8355,8 +8466,9 @@ function renderMatrixOctagramSvg(res, selectedKey = 'e') {
   }).join('');
 
   wrap.innerHTML = `
-    <div class="matrix-octagram-board" id="matrix-octagram-board">
-      <img class="matrix-octagram-art" src="./assets/matrix-octagram-bg.webp?v=72" alt="Октаграмма Матрицы Судьбы (22 Аркана)" loading="eager" />
+    <div class="matrix-octagram-board spatial-card" id="matrix-octagram-board" data-spatial="hero">
+      <img class="matrix-octagram-art spatial-bg" src="./assets/matrix-octagram-bg.webp?v=72" alt="Октаграмма Матрицы Судьбы (22 Аркана)" loading="eager" />
+      <div class="spatial-sheen" aria-hidden="true"></div>
       <svg class="matrix-octagram-beam-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id="octaBeamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -8907,3 +9019,312 @@ function initMatrixView() {
 }
 
 initMatrixView();
+
+/* ==========================================================================
+   V74: ОПТИМИЗИРОВАННАЯ 3D-ГЛУБИНА В СТИЛЕ iOS 26 (КАСАНИЕ + ГИРОСКОП)
+   ========================================================================== */
+const spatialEngine = {
+  perfTier: 'standard',
+  rafId: null,
+  lastTs: 0,
+  slowFrames: 0,
+  pointerX: 0,
+  pointerY: 0,
+  touchStartX: null,
+  touchStartY: null,
+  gyroX: 0,
+  gyroY: 0,
+  baseBeta: null,
+  baseGamma: null,
+  gyroBound: false,
+  gyroEnabled: localStorage.getItem('klim_tarot_spatial_gyro') !== 'off',
+  cachedView: '',
+  cachedNodes: [],
+  cardState: new WeakMap(),
+};
+
+function clampSpatial(v, min, max) {
+  return v < min ? min : v > max ? max : v;
+}
+
+function detectSpatialPerfTier() {
+  const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const saveData = Boolean(navigator.connection && navigator.connection.saveData);
+  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 6;
+  const mem = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 4;
+  if (reduced || saveData || cores <= 2 || mem <= 2) {
+    applySpatialLiteMode();
+  }
+}
+
+function applySpatialLiteMode() {
+  if (spatialEngine.perfTier === 'lite') return;
+  spatialEngine.perfTier = 'lite';
+  document.body.classList.add('perf-lite');
+}
+
+function refreshSpatialCache() {
+  const viewKey = state.currentView === 'hero' ? 'view-hero' : `view-${state.currentView || 'home'}`;
+  const container = document.getElementById(viewKey) || document.getElementById('view-home');
+  if (!container) {
+    spatialEngine.cachedNodes = [];
+    return;
+  }
+  const nodes = [];
+  if (container.hasAttribute('data-spatial')) nodes.push(container);
+  container.querySelectorAll('[data-spatial]').forEach((el) => nodes.push(el));
+  spatialEngine.cachedView = viewKey;
+  spatialEngine.cachedNodes = nodes;
+}
+
+function updateSpatial3dBtnUI() {
+  const btn = document.getElementById('btn-spatial-3d');
+  const lbl = document.getElementById('spatial-3d-label');
+  if (!btn) return;
+  const active = spatialEngine.gyroEnabled && spatialEngine.gyroBound && spatialEngine.perfTier !== 'lite';
+  btn.classList.toggle('is-active', active);
+  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  if (lbl) lbl.textContent = active ? '3D ВКЛ' : '3D';
+}
+
+function scheduleSpatialTick() {
+  if (glitchEditState?.active) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (spatialEngine.rafId === null) {
+    spatialEngine.lastTs = performance.now();
+    spatialEngine.rafId = window.requestAnimationFrame(runSpatialTick);
+  }
+}
+
+function runSpatialTick(now) {
+  spatialEngine.rafId = null;
+  if (glitchEditState?.active) return;
+
+  if (spatialEngine.perfTier !== 'lite' && spatialEngine.lastTs > 0) {
+    const dt = now - spatialEngine.lastTs;
+    if (dt > 52 && dt < 250) {
+      spatialEngine.slowFrames += 1;
+      if (spatialEngine.slowFrames >= 6) applySpatialLiteMode();
+    } else {
+      spatialEngine.slowFrames = 0;
+    }
+  }
+  spatialEngine.lastTs = now;
+
+  const expectedView = state.currentView === 'hero' ? 'view-hero' : `view-${state.currentView || 'home'}`;
+  if (spatialEngine.cachedView !== expectedView || !spatialEngine.cachedNodes.length) {
+    refreshSpatialCache();
+  }
+  const cards = spatialEngine.cachedNodes;
+  if (!cards.length) return;
+
+  const isLite = spatialEngine.perfTier === 'lite';
+  const vh = window.innerHeight || 800;
+  const halfVh = vh * 0.5;
+  let needsMore = false;
+
+  const gyroMult = spatialEngine.gyroEnabled ? 1 : 0;
+  const visible = [];
+  for (let i = 0; i < cards.length && visible.length < 12; i++) {
+    const card = cards[i];
+    if (!card.isConnected) continue;
+    const rect = card.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0 || rect.bottom <= -40 || rect.top >= vh + 40) continue;
+    const center = rect.top + rect.height * 0.5;
+    const normScrollY = clampSpatial((center - halfVh) / (vh * 0.7), -1, 1);
+    visible.push({ card, normScrollY });
+  }
+
+  for (let i = 0; i < visible.length; i++) {
+    const { card, normScrollY } = visible[i];
+    if (isLite) {
+      card.style.setProperty('--bg-y', `${(-normScrollY * 8).toFixed(1)}px`);
+      continue;
+    }
+
+    const isHero = card.dataset.spatial === 'hero' || card.dataset.spatial === 'view';
+    const targetX = clampSpatial(spatialEngine.gyroX * gyroMult * 0.9 + spatialEngine.pointerX * 0.78, -1.05, 1.05);
+    const targetY = clampSpatial(normScrollY * 0.6 + spatialEngine.gyroY * gyroMult * 0.5 + spatialEngine.pointerY * 0.42, -1.1, 1.1);
+
+    const st = spatialEngine.cardState.get(card) || { x: targetX, y: targetY };
+    st.x += (targetX - st.x) * 0.22;
+    st.y += (targetY - st.y) * 0.22;
+    spatialEngine.cardState.set(card, st);
+
+    if (Math.abs(targetX - st.x) > 0.008 || Math.abs(targetY - st.y) > 0.008) {
+      needsMore = true;
+    }
+
+    const tiltPower = isHero ? 5.2 : 4.2;
+    const bgDepth = isHero ? 14 : 9.5;
+    const fgDepth = isHero ? 6.5 : 4.5;
+
+    card.style.setProperty('--tilt-x', `${(-st.y * tiltPower).toFixed(2)}deg`);
+    card.style.setProperty('--tilt-y', `${(st.x * tiltPower).toFixed(2)}deg`);
+    card.style.setProperty('--bg-x', `${(-st.x * bgDepth).toFixed(1)}px`);
+    card.style.setProperty('--bg-y', `${(-st.y * (bgDepth + 3)).toFixed(1)}px`);
+    card.style.setProperty('--fg-x', `${(st.x * fgDepth).toFixed(1)}px`);
+    card.style.setProperty('--fg-y', `${(st.y * fgDepth).toFixed(1)}px`);
+    card.style.setProperty('--sheen-x', `${clampSpatial(50 + st.x * 30, 12, 88).toFixed(0)}%`);
+    card.style.setProperty('--sheen-y', `${clampSpatial(34 - st.y * 26, 12, 88).toFixed(0)}%`);
+    card.style.setProperty('--sheen-opacity', (0.34 + Math.min(0.42, Math.abs(st.x) * 0.28 + Math.abs(st.y) * 0.28)).toFixed(2));
+  }
+
+  if (needsMore) {
+    spatialEngine.rafId = window.requestAnimationFrame(runSpatialTick);
+  }
+}
+
+function attachSpatialGyroListener() {
+  if (spatialEngine.gyroBound || !window.DeviceOrientationEvent) return;
+  spatialEngine.gyroBound = true;
+  window.addEventListener(
+    'deviceorientation',
+    (ev) => {
+      if (!spatialEngine.gyroEnabled || spatialEngine.perfTier === 'lite') return;
+      if (typeof ev.beta !== 'number' || typeof ev.gamma !== 'number') return;
+      if (spatialEngine.baseBeta === null) {
+        spatialEngine.baseBeta = ev.beta;
+        spatialEngine.baseGamma = ev.gamma;
+      }
+      spatialEngine.baseBeta += (ev.beta - spatialEngine.baseBeta) * 0.015;
+      spatialEngine.baseGamma += (ev.gamma - spatialEngine.baseGamma) * 0.015;
+      spatialEngine.gyroX = clampSpatial((ev.gamma - spatialEngine.baseGamma) / 18, -1.05, 1.05);
+      spatialEngine.gyroY = clampSpatial((ev.beta - spatialEngine.baseBeta) / 18, -1.05, 1.05);
+      scheduleSpatialTick();
+    },
+    { passive: true }
+  );
+  updateSpatial3dBtnUI();
+}
+
+function handleSpatial3dToggle(e) {
+  e?.preventDefault?.();
+  e?.stopPropagation?.();
+  sound.playTap();
+  haptic('medium');
+
+  if (spatialEngine.perfTier === 'lite') {
+    spatialEngine.perfTier = 'standard';
+    document.body.classList.remove('perf-lite');
+  }
+
+  const hasIosGate = Boolean(window.DeviceOrientationEvent && typeof window.DeviceOrientationEvent.requestPermission === 'function');
+  if (hasIosGate && !spatialEngine.gyroBound) {
+    window.DeviceOrientationEvent.requestPermission()
+      .then((perm) => {
+        if (perm === 'granted') {
+          spatialEngine.gyroEnabled = true;
+          spatialEngine.baseBeta = null;
+          spatialEngine.baseGamma = null;
+          localStorage.setItem('klim_tarot_spatial_gyro', 'on');
+          attachSpatialGyroListener();
+          updateSpatial3dBtnUI();
+          scheduleSpatialTick();
+          showToast('✦ 3D-глубина по наклону включена');
+          haptic('success');
+        } else {
+          showToast('Разрешите доступ к датчикам движения для 3D при наклоне');
+        }
+      })
+      .catch(() => {
+        showToast('3D-глубина работает при ведении пальцем по экрану');
+      });
+    return;
+  }
+
+  if (!spatialEngine.gyroBound && window.DeviceOrientationEvent) {
+    spatialEngine.gyroEnabled = true;
+    localStorage.setItem('klim_tarot_spatial_gyro', 'on');
+    attachSpatialGyroListener();
+  } else {
+    spatialEngine.gyroEnabled = !spatialEngine.gyroEnabled;
+    localStorage.setItem('klim_tarot_spatial_gyro', spatialEngine.gyroEnabled ? 'on' : 'off');
+  }
+
+  spatialEngine.baseBeta = null;
+  spatialEngine.baseGamma = null;
+  if (!spatialEngine.gyroEnabled) {
+    spatialEngine.gyroX = 0;
+    spatialEngine.gyroY = 0;
+  }
+  updateSpatial3dBtnUI();
+  scheduleSpatialTick();
+  showToast(spatialEngine.gyroEnabled ? '✦ 3D-глубина включена' : '3D-глубина по наклону на паузе');
+}
+
+function initSpatialDepth() {
+  detectSpatialPerfTier();
+
+  document.getElementById('btn-spatial-3d')?.addEventListener('click', handleSpatial3dToggle);
+  document.getElementById('views-container')?.addEventListener('scroll', scheduleSpatialTick, { passive: true });
+  window.addEventListener('resize', scheduleSpatialTick, { passive: true });
+
+  if (window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (spatialEngine.perfTier === 'lite') return;
+        const vw = window.innerWidth || 400;
+        const vh = window.innerHeight || 800;
+        spatialEngine.pointerX = clampSpatial((e.clientX / vw - 0.5) * 1.65, -1, 1);
+        spatialEngine.pointerY = clampSpatial((e.clientY / vh - 0.5) * 1.25, -1, 1);
+        scheduleSpatialTick();
+      },
+      { passive: true }
+    );
+  }
+
+  window.addEventListener(
+    'touchstart',
+    (e) => {
+      if (spatialEngine.perfTier === 'lite') return;
+      const t = e.touches && e.touches[0];
+      if (!t) return;
+      spatialEngine.touchStartX = t.clientX;
+      spatialEngine.touchStartY = t.clientY;
+    },
+    { passive: true }
+  );
+
+  window.addEventListener(
+    'touchmove',
+    (e) => {
+      if (spatialEngine.perfTier === 'lite') return;
+      const t = e.touches && e.touches[0];
+      if (!t) return;
+      const vw = window.innerWidth || 400;
+      if (spatialEngine.touchStartX === null) spatialEngine.touchStartX = t.clientX;
+      if (spatialEngine.touchStartY === null) spatialEngine.touchStartY = t.clientY;
+      spatialEngine.pointerX = clampSpatial(((t.clientX - spatialEngine.touchStartX) / vw) * 2.2 + (t.clientX / vw - 0.5) * 0.6, -1, 1);
+      spatialEngine.pointerY = clampSpatial((t.clientY - spatialEngine.touchStartY) / 260, -1, 1);
+      scheduleSpatialTick();
+    },
+    { passive: true }
+  );
+
+  const resetTouch = () => {
+    spatialEngine.touchStartX = null;
+    spatialEngine.touchStartY = null;
+    spatialEngine.pointerX = 0;
+    spatialEngine.pointerY = 0;
+    scheduleSpatialTick();
+  };
+  window.addEventListener('touchend', resetTouch, { passive: true });
+  window.addEventListener('touchcancel', resetTouch, { passive: true });
+
+  // Android / browsers without iOS permission prompt connect gyro automatically if enabled
+  if (
+    window.DeviceOrientationEvent &&
+    typeof window.DeviceOrientationEvent.requestPermission !== 'function' &&
+    spatialEngine.perfTier !== 'lite'
+  ) {
+    if (spatialEngine.gyroEnabled) attachSpatialGyroListener();
+  }
+
+  refreshSpatialCache();
+  updateSpatial3dBtnUI();
+  scheduleSpatialTick();
+}
+
+initSpatialDepth();

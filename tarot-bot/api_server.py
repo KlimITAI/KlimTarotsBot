@@ -162,7 +162,7 @@ async def handle_health(request: web.Request) -> web.Response:
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
-        "version": "v73",
+        "version": "v74",
     })
 
 
@@ -1011,15 +1011,19 @@ async def handle_matrix_calculate(request: web.Request) -> web.Response:
 
 
 async def handle_payments_status(request: web.Request) -> web.Response:
-    """Возвращает реальный подтверждённый статус подписки и инвойсов из БД после закрытия окна оплаты."""
+    """Возвращает реальный подтверждённый статус подписки и конкретного инвойса из БД после закрытия окна оплаты."""
     user = await _authenticate(request, allow_guest=True)
     uid = user["id"]
+    payload = (request.query.get("payload") or "").strip()
     is_pro, exp_str, pro_days = _user_pro_status(uid)
+    inv_info = payments.get_invoice_status(payload, uid, config.STATS_DB_PATH) if payload else {"paid": False, "status": ""}
     return web.json_response({
         "status": "ok",
         "isPro": is_pro,
         "proDays": 9999 if user["is_owner"] else pro_days,
         "proExpiresAt": exp_str,
+        "invoicePaid": bool(inv_info.get("paid")),
+        "invoiceStatus": str(inv_info.get("status") or ""),
     })
 
 
