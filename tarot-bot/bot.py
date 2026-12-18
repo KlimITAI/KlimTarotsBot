@@ -19,6 +19,7 @@ import time
 import random
 import logging
 import json
+import signal
 import sqlite3
 import threading
 import asyncio
@@ -30,6 +31,7 @@ import math
 
 import api_server
 import auth
+import config
 import database
 import tarot_engine
 
@@ -60,7 +62,7 @@ from telegram.ext import (
     filters,
 )
 from telegram.constants import ParseMode
-from telegram.error import BadRequest, Conflict, TelegramError
+from telegram.error import BadRequest, Conflict, InvalidToken, TelegramError
 from telegram.request import HTTPXRequest
 
 import payments
@@ -896,7 +898,7 @@ STATS_DB_PATH = BASE_DIR / "stats.db"
 PROMO_SHARE_PATH = BASE_DIR / "assets" / "promo-share.mp4"
 PROMO_VIDEO_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-share.mp4"
 PROMO_POSTER_PUBLIC_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/assets/promo-poster.jpg"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=76"
+DEFAULT_WEBAPP_URL = config.DEFAULT_WEBAPP_URL
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
 _welcome_file_id_cache: dict[tuple[str, float], str] = {}
 _promo_video_file_id: str | None = None
@@ -3532,14 +3534,18 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
 #  ЗАПУСК
 # ─────────────────────────────────────────────────────────
 
-async def post_init(app):
+async def sync_bot_metadata(app) -> None:
+    """Обновляет команды бота и кнопку Mini App без блокировки запуска HTTP-сервера."""
     public_cmds = [
         BotCommand("start", "🔮 Запустить бот / Mini App"),
         BotCommand("menu", "🏠 Открыть меню"),
         BotCommand("friend", "🎁 Гадание для друга"),
         BotCommand("pay", "💎 Тарифы подписки"),
     ]
-    await app.bot.set_my_commands(public_cmds)
+    try:
+        await app.bot.set_my_commands(public_cmds)
+    except Exception as exc:
+        logger.warning("Не удалось задать публичные команды бота: %s", exc)
 
     # Личное меню с командами статистики, логов и теста оплаты только для владельца бота
     admin_cmds = [
@@ -3566,16 +3572,131 @@ async def post_init(app):
         except Exception as exc:
             logger.warning("Не удалось установить MenuButtonWebApp: %s", exc)
 
+
+async def post_init(app):
+    api_server.set_bot_application(app, mode="polling")
     try:
         runner = await api_server.start_api_server()
         app.bot_data["api_runner"] = runner
     except Exception as exc:
         logger.warning("Не удалось запустить aiohttp REST API сервер: %s", exc)
+    app.bot_data["metadata_task"] = asyncio.create_task(sync_bot_metadata(app))
 
 
 async def post_shutdown(app):
+    meta_task = app.bot_data.get("metadata_task")
+    if meta_task and not meta_task.done():
+        meta_task.cancel()
     runner = app.bot_data.get("api_runner")
     if runner:
+        try:
+            await runner.cleanup()
+        except Exception:
+            pass
+
+
+def _is_cloud_webhook_active_remotely(token: str) -> str:
+    """Проверяет, установлен ли уже боевой HTTPS webhook на Telegram (без сброса обновлений)."""
+    try:
+        resp = httpx.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=6.0)
+        data = resp.json() if resp.status_code == 200 else {}
+        wh_url = str((data.get("result") or {}).get("url") or "").strip()
+        return wh_url
+    except Exception:
+        return ""
+
+
+async def run_cloud_webhook_server(app: Application, token: str, webhook_base: str) -> None:
+    """Запускает aiohttp API + Telegram Webhook с мгновенным биндингом $PORT и автовосстановлением webhook."""
+    webhook_secret = config.get_webhook_secret(token)
+    webhook_url = f"{webhook_base.rstrip('/')}/telegram/webhook"
+    api_server.set_bot_application(app, webhook_secret=webhook_secret, mode="webhook")
+
+    runner = await api_server.start_api_server()
+    app.bot_data["api_runner"] = runner
+
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig_name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                loop.add_signal_handler(sig, stop_event.set)
+            except (NotImplementedError, RuntimeError):
+                pass
+
+    watchdog_task = None
+    try:
+        backoff = 2.0
+        while not stop_event.is_set():
+            try:
+                await app.initialize()
+                await app.start()
+                break
+            except InvalidToken:
+                logger.critical("❌ Отклонён токен Telegram-бота! Проверьте TELEGRAM_BOT_TOKEN.")
+                return
+            except Exception as exc:
+                logger.warning("⏳ Ошибка инициализации Telegram Application (%s), повтор через %.0fс...", exc, backoff)
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=backoff)
+                except asyncio.TimeoutError:
+                    pass
+                backoff = min(backoff * 1.8, 20.0)
+
+        if stop_event.is_set():
+            return
+
+        async def _webhook_watchdog() -> None:
+            metadata_synced = False
+            retry_delay = 3.0
+            while not stop_event.is_set():
+                try:
+                    info = await app.bot.get_webhook_info()
+                    if (info.url or "").strip() != webhook_url:
+                        await app.bot.set_webhook(
+                            url=webhook_url,
+                            secret_token=webhook_secret,
+                            allowed_updates=Update.ALL_TYPES,
+                            drop_pending_updates=False,
+                        )
+                        logger.info("🔗 Telegram Webhook активен: %s", webhook_url)
+                    if not metadata_synced:
+                        await sync_bot_metadata(app)
+                        metadata_synced = True
+                    retry_delay = 3.0
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=600.0)
+                    except asyncio.TimeoutError:
+                        continue
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning("⚠️ Watchdog Telegram Webhook: %s (повтор через %.0fс)", exc, retry_delay)
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=retry_delay)
+                    except asyncio.TimeoutError:
+                        pass
+                    retry_delay = min(retry_delay * 1.7, 30.0)
+
+        watchdog_task = asyncio.create_task(_webhook_watchdog(), name="telegram-webhook-watchdog")
+        logger.info("🚀 KLIM TAROT запущен в облачном Webhook-режиме (%s)", webhook_url)
+        await stop_event.wait()
+    finally:
+        if watchdog_task and not watchdog_task.done():
+            watchdog_task.cancel()
+            await asyncio.gather(watchdog_task, return_exceptions=True)
+        # Намеренно НЕ удаляем webhook при перезапуске/сне Render, чтобы /start будил сервер сам!
+        if getattr(app, "running", False):
+            try:
+                await app.stop()
+            except Exception as exc:
+                logger.debug("Ignoring app.stop error: %s", exc)
+        if getattr(app, "_initialized", False):
+            try:
+                await app.shutdown()
+            except Exception as exc:
+                logger.debug("Ignoring app.shutdown error: %s", exc)
         try:
             await runner.cleanup()
         except Exception:
@@ -3702,7 +3823,33 @@ def main():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     app.add_error_handler(error_handler)
 
-    logger.info("🔮 Mystic Tarot Bot запущен! Нажмите Ctrl+C для остановки.")
+    force_local = (
+        "--force-local" in sys.argv
+        or os.environ.get("FORCE_LOCAL_POLLING", "").strip().lower() in ("1", "true", "yes")
+    )
+    webhook_base = "" if force_local else (
+        config.resolve_webhook_base_url()
+        or ("https://klimtarotsbot.onrender.com" if "--webhook" in sys.argv else "")
+    )
+
+    if webhook_base:
+        try:
+            asyncio.run(run_cloud_webhook_server(app, token, webhook_base))
+        except KeyboardInterrupt:
+            pass
+        return
+
+    if not force_local:
+        active_wh = _is_cloud_webhook_active_remotely(token)
+        if active_wh.startswith("https://"):
+            logger.warning(
+                "🛡️ Облачный webhook уже активен (%s). Локальный polling не запущен, чтобы не перехватить трафик Render! "
+                "Для локальной отладки запустите: python bot.py --force-local",
+                active_wh,
+            )
+            return
+
+    logger.info("🔮 Mystic Tarot Bot запущен в режиме polling! Нажмите Ctrl+C для остановки.")
     app.run_polling(
         allowed_updates=Update.ALL_TYPES,
         drop_pending_updates=False,

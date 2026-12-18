@@ -22,7 +22,7 @@ function resolveApiBase() {
 }
 
 const API_BASE = resolveApiBase();
-const REQUEST_TIMEOUT_MS = 22000;
+const REQUEST_TIMEOUT_MS = 28000;
 
 function _extractHashInitDataRaw() {
   try {
@@ -179,11 +179,11 @@ export async function apiBootstrap() {
   const tzOffset = -new Date().getTimezoneOffset();
   const url = `/api/bootstrap?tzOffset=${encodeURIComponent(tzOffset)}`;
   try {
-    return await request('GET', url, null, 26000);
+    return await request('GET', url, null, 40000);
   } catch (err) {
     if (err?.name === 'AbortError' || !err?.status) {
       await new Promise((r) => setTimeout(r, 1200));
-      return request('GET', url, null, 28000);
+      return request('GET', url, null, 40000);
     }
     throw err;
   }

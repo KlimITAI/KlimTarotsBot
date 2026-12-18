@@ -3,6 +3,8 @@
 Все секреты и настройки загружаются из переменных окружения или .env.
 """
 
+import hashlib
+import hmac
 import os
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -49,9 +51,28 @@ ADMIN_IDS: set[int] = {int(x.strip()) for x in _raw_admins.split(",") if x.strip
 ADMIN_IDS.add(OWNER_TELEGRAM_ID)
 
 # Важно: всегда актуальная версия кэша для GitHub Pages
-APP_VERSION = "v76"
-DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=76"
+APP_VERSION = "v77"
+DEFAULT_WEBAPP_URL = "https://klimitai.github.io/KlimTarotsBot/tarot-bot/webapp/?v=77"
 WEBAPP_URL = os.environ.get("WEBAPP_URL", DEFAULT_WEBAPP_URL).strip()
+
+
+def resolve_webhook_base_url() -> str:
+    """Возвращает базовый HTTPS URL сервиса в облаке (Render) или пустую строку для локального запуска."""
+    explicit = (os.environ.get("WEBHOOK_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    if os.environ.get("RENDER", "").strip().lower() in ("1", "true", "yes"):
+        return "https://klimtarotsbot.onrender.com"
+    return ""
+
+
+def get_webhook_secret(bot_token: str | None = None) -> str:
+    """Возвращает секретный токен Telegram Webhook (A-Za-z0-9_-)."""
+    explicit = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if explicit:
+        return explicit
+    tok = (bot_token or BOT_TOKEN or "klim-tarot").strip()
+    return hmac.new(b"klim-tg-webhook-secret-v1", tok.encode("utf-8"), hashlib.sha256).hexdigest()[:48]
 
 # Прямая интеграция ЮKassa API v3 (если заданы SHOP_ID и SECRET_KEY; иначе оплата идёт через Telegram Payments ЮKassa provider_token)
 YOOKASSA_SHOP_ID = os.environ.get("YOOKASSA_SHOP_ID", "").strip()

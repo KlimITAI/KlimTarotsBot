@@ -10,6 +10,7 @@
 """
 
 import asyncio
+import hmac
 import json
 import logging
 import time
@@ -28,6 +29,21 @@ import payments
 import tarot_engine
 
 logger = logging.getLogger(__name__)
+
+# Ссылка на запущенное приложение Telegram-бота (для webhook-режима и /health)
+_BOT_APP = None
+_BOT_WEBHOOK_SECRET = ""
+_BOT_RUNTIME_MODE = "polling"
+_BOOT_STARTED_AT = time.monotonic()
+
+
+def set_bot_application(bot_app, webhook_secret: str = "", mode: str = "polling") -> None:
+    """Регистрирует активное приложение Telegram-бота для webhook-обработки и мониторинга /health."""
+    global _BOT_APP, _BOT_WEBHOOK_SECRET, _BOT_RUNTIME_MODE
+    _BOT_APP = bot_app
+    _BOT_WEBHOOK_SECRET = str(webhook_secret or "").strip()
+    _BOT_RUNTIME_MODE = str(mode or "polling").strip()
+
 
 # Скользящий rate-limiter: IP/UID -> deque[timestamp]
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
@@ -75,13 +91,14 @@ async def security_and_cors_middleware(request: web.Request, handler):
     if request.method == "OPTIONS":
         return web.Response(status=200, headers=_cors_headers(request))
 
-    client_ip = request.headers.get("X-Forwarded-For", request.remote or "unknown").split(",")[0].strip()
-    if _is_rate_limited(client_ip):
-        return web.json_response(
-            {"status": "error", "code": "rate_limited", "message": "Слишком много запросов. Подождите минуту."},
-            status=429,
-            headers=_cors_headers(request),
-        )
+    if request.path not in ("/health", "/", "/telegram/webhook", "/telegram/webhook/", "/api/payments/yookassa/webhook"):
+        client_ip = request.headers.get("X-Forwarded-For", request.remote or "unknown").split(",")[0].strip()
+        if _is_rate_limited(client_ip):
+            return web.json_response(
+                {"status": "error", "code": "rate_limited", "message": "Слишком много запросов. Подождите минуту."},
+                status=429,
+                headers=_cors_headers(request),
+            )
 
     try:
         response = await handler(request)
@@ -171,11 +188,15 @@ def _guest_matrix_info(request: web.Request) -> tuple[tuple[str, str], dict]:
 
 
 async def handle_health(request: web.Request) -> web.Response:
+    bot_ready = bool(_BOT_APP and getattr(_BOT_APP, "running", False))
     return web.json_response({
         "status": "ok",
         "service": "klim-tarot",
         "time": datetime.now(config.MSK_TZ).isoformat(),
         "version": config.APP_VERSION,
+        "mode": _BOT_RUNTIME_MODE,
+        "botReady": bot_ready,
+        "uptimeSec": int(max(0, time.monotonic() - _BOOT_STARTED_AT)),
     })
 
 
@@ -1172,12 +1193,9 @@ async def handle_yookassa_webhook(request: web.Request) -> web.Response:
     res = await payments.process_yookassa_webhook(body, db_path=config.STATS_DB_PATH)
     if res.get("handled") and not res.get("already_processed") and config.BOT_TOKEN:
         try:
-            from telegram import Bot
-            bot_client = Bot(token=config.BOT_TOKEN)
             uid = int(res["user_id"])
             ident = database.get_user_identity(uid, db_path=config.STATS_DB_PATH)
-            await payments.notify_owner_payment(
-                bot=bot_client,
+            notify_kwargs = dict(
                 user_id=uid,
                 first_name=str(ident.get("first_name") or f"Аккаунт #{uid}"),
                 username=str(ident.get("username") or ""),
@@ -1191,9 +1209,50 @@ async def handle_yookassa_webhook(request: web.Request) -> web.Response:
                 promo_code="",
                 payload=str(res["plan"].get("id") or ""),
             )
+            if _BOT_APP and getattr(_BOT_APP, "running", False):
+                await payments.notify_owner_payment(bot=_BOT_APP.bot, **notify_kwargs)
+            else:
+                from telegram import Bot
+                async with Bot(token=config.BOT_TOKEN) as bot_client:
+                    await payments.notify_owner_payment(bot=bot_client, **notify_kwargs)
         except Exception as exc:
             logger.warning("Webhook owner notify failed: %s", exc)
     return web.json_response({"status": "ok", "handled": bool(res.get("handled"))})
+
+
+async def handle_telegram_webhook(request: web.Request) -> web.Response:
+    """Принимает обновления Telegram Bot API по webhook, мгновенно ставит в очередь и возвращает 200 OK."""
+    if _BOT_WEBHOOK_SECRET:
+        provided_secret = (request.headers.get("X-Telegram-Bot-Api-Secret-Token") or "").strip()
+        if not hmac.compare_digest(provided_secret, _BOT_WEBHOOK_SECRET):
+            logger.warning("Отклонён запрос на /telegram/webhook: неверный secret token")
+            return web.json_response({"ok": False, "error": "forbidden"}, status=403)
+
+    if not (_BOT_APP and getattr(_BOT_APP, "running", False)):
+        return web.json_response(
+            {"ok": False, "error": "bot_initializing"},
+            status=503,
+            headers={"Retry-After": "1"},
+        )
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
+
+    if not isinstance(payload, dict):
+        return web.json_response({"ok": False, "error": "invalid_payload"}, status=400)
+
+    try:
+        from telegram import Update
+        update = Update.de_json(payload, _BOT_APP.bot)
+        if update is not None:
+            await _BOT_APP.update_queue.put(update)
+    except Exception as exc:
+        logger.exception("Ошибка постановки webhook update в очередь: %s", exc)
+        return web.json_response({"ok": False, "error": "enqueue_failed"}, status=500)
+
+    return web.json_response({"ok": True})
 
 
 async def handle_ai_navigator(request: web.Request) -> web.Response:
@@ -1329,6 +1388,8 @@ def create_api_app() -> web.Application:
     app.router.add_post("/api/payments/check-promo", handle_payments_check_promo)
     app.router.add_post("/api/payments/create-invoice", handle_payments_create_invoice)
     app.router.add_post("/api/payments/yookassa/webhook", handle_yookassa_webhook)
+    app.router.add_post("/telegram/webhook", handle_telegram_webhook)
+    app.router.add_post("/telegram/webhook/", handle_telegram_webhook)
     return app
 
 
